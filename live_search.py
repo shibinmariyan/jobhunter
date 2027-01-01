@@ -16,6 +16,7 @@ from job_providers import (ATS, FEEDS, LABELS, MAX_LOOKUPS, BudgetExhausted, Cre
                            LookupBudget, endpoint, fetch, listing_rows, title_matches)
 from resume_location import countries
 from xml.etree.ElementTree import ParseError
+from source_fetch import fetch_sources
 from sources import canonical, digest, now
 
 TARGET_NEW_PURSUE = 10
@@ -367,6 +368,11 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
                                   "region": config.get("region", {}), "roles": config["roles"]}
                                  for feed in config.get("feeds", [])]
     checked_at = now()
+    # Injected fixture adapters stand in for one provider lookup and run one by one.
+    fetched = None
+    if provider_fetch is fetch:
+        fetched = fetch_sources([{**board, "roles": config["roles"]} for board in boards
+                                 if board["employer"].casefold() not in exclusions], max_lookups, fetch)
     for board in boards:
         source = {"board": board["employer"], "provider": board["provider"],
                   "status": "Checked", "count": 0, "lookups": 0, "matches": 0}
@@ -374,18 +380,16 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
         if board["employer"].casefold() in exclusions:
             source["status"] = "Excluded"
             continue
-        if budget.exhausted:
-            source["status"] = "Not checked (lookup budget)"
-            continue
         before = budget.used
         try:
-            request = {**board, "roles": config["roles"]}
-            if provider_fetch is fetch:
-                request["_lookup_budget"] = budget
+            if fetched:
+                data, used = next(fetched)
+                budget.used += used
+                if isinstance(data, Exception):
+                    raise data
             else:
-                # Injected fixture adapters stand in for one provider lookup.
                 budget.claim()
-            data = provider_fetch(request)
+                data = provider_fetch({**board, "roles": config["roles"]})
             jobs = list(normalize(board, data))
         except CredentialsRequired:
             source["status"] = "Credentials required"
