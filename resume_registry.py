@@ -83,18 +83,28 @@ def import_collection(db, key, directory, mapping, commit=None, *, submit=False)
     if len({c["id"] for c in claims}) != len(claims):
         raise ValueError("Duplicate evidence ID")
     variants = {role: by_name[name]["sha256"] for role, name in mapping["variants"].items()}
-    payload = json.dumps({"sources": registry, "claims": claims, "variants": variants,
-                          "review_questions": mapping["review_questions"],
-                          "profile_preferences": mapping.get("profile_preferences", {}),
-                          "status": "pending_candidate_review"}, ensure_ascii=False).encode()
+    collection = {"sources": registry, "claims": claims, "variants": variants,
+                  "review_questions": mapping["review_questions"],
+                  "profile_preferences": mapping.get("profile_preferences", {}),
+                  "status": "pending_candidate_review"}
+    payload = json.dumps(collection, ensure_ascii=False).encode()
     records = [("resume", sha, data) for sha, data in files]
-    records.append(("resume-registry", digest(payload), payload))
     cipher = Fernet(key)
     with db:
         db.execute("BEGIN IMMEDIATE")
         versions = list(db.execute("SELECT kind,digest FROM source ORDER BY rowid"))
         if versions:
             cipher.decrypt(db.execute("SELECT payload FROM source LIMIT 1").fetchone()[0])
+        current = latest(db, cipher, "resume-registry")
+        if current is not None:
+            if {key: value for key, value in current.items() if key != "revision"} == collection:
+                payload = json.dumps(current, ensure_ascii=False).encode()
+            elif ("resume-registry", digest(payload)) in versions:
+                # Records are unique by digest and the newest is active, so returning
+                # to an earlier collection needs a distinct record to take effect.
+                revision = sum(kind == "resume-registry" for kind, _ in versions) + 1
+                payload = json.dumps({**collection, "revision": revision}, ensure_ascii=False).encode()
+        records.append(("resume-registry", digest(payload), payload))
         token = hmac.digest(key, json.dumps([versions, [(k, h) for k, h, _ in records]]).encode(),
                             "sha256").hex()
         preview = {"preview": token, "files": len(files), "claims": len(claims),

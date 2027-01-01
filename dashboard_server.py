@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import candidate_preferences
@@ -22,6 +23,7 @@ from career_import import latest
 from job_hunter import DEFAULT_RESUME_DIR, open_archive
 from resume_location import resume_location
 from resume_registry import import_collection, require_resume
+from resume_sections import sections
 
 DEFAULT_SCHEDULE = {"enabled": False, "frequency": "daily", "hour": 9, "minute": 0,
                     "weekday": 1, "timezone": "UTC", "target": 10}
@@ -93,7 +95,8 @@ class Dashboard:
             preferences = latest(db, cipher, "candidate-preferences") or candidate_preferences.defaults(
                 registry, profile["config"] if profile else None)
             report = latest(db, cipher, "live-search")
-            return {"resumes": [{"filename": entry["filename"]} for entry in (registry or {}).get("sources", [])],
+            return {"resumes": [{"filename": entry["filename"], "sha256": entry["sha256"]}
+                                for entry in (registry or {}).get("sources", [])],
                     "folder_files": sorted(p.name for p in self.resume_dir.glob("*")
                                            if p.is_file() and p.suffix.lower() in {".pdf", ".docx"}),
                     "location": resume_location(registry), "profile": profile["config"] if profile else None,
@@ -101,6 +104,22 @@ class Dashboard:
                     "schedule": schedule_config(schedule), "report": report,
                     "runs": worker.status(db, cipher)[:30], "running": self.running,
                     "message": self.message}
+
+    def resumes(self):
+        """Everything extracted from each active résumé, grouped for display."""
+        with self.archive() as (_, db, cipher, _key):
+            registry = latest(db, cipher, "resume-registry") or {}
+        return [{"filename": entry["filename"], "sha256": entry["sha256"],
+                 "location": resume_location({"sources": [entry]}),
+                 "sections": sections(entry["excerpts"])} for entry in registry.get("sources", [])]
+
+    def resume_file(self, sha):
+        """Return the archived original of an active résumé, or None."""
+        with self.archive() as (_, db, cipher, _key):
+            registry = latest(db, cipher, "resume-registry") or {}
+            entry = next((entry for entry in registry.get("sources", []) if entry["sha256"] == sha), None)
+            row = entry and db.execute("SELECT payload FROM source WHERE kind='resume' AND digest=?", (sha,)).fetchone()
+            return (entry["filename"], cipher.decrypt(row[0])) if row else None
 
     def import_resumes(self, uploads):
         self.resume_dir.mkdir(parents=True, exist_ok=True)
@@ -245,6 +264,21 @@ def serve(data_dir=None, port=8765, *, open_browser=True):
             self.end_headers()
             self.wfile.write(body)
 
+        def reply_resume(self, filename, data):
+            pdf = filename.lower().endswith(".pdf")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf" if pdf else
+                             "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+            self.send_header("Content-Disposition",
+                             f"{'inline' if pdf else 'attachment'}; filename*=UTF-8''{quote(filename, safe='')}")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            # No object-src here: it can block the browser's own PDF viewer.
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+
         def allowed(self):
             return self.headers.get("Host") == origin.removeprefix("http://")
 
@@ -261,6 +295,21 @@ def serve(data_dir=None, port=8765, *, open_browser=True):
                     self.reply(200, {**app.state(), "token": token})
                 except Exception:
                     self.reply(500, {"error": "Could not read the local archive."})
+            elif self.path == "/api/resumes":
+                try:
+                    self.reply(200, {"resumes": app.resumes()})
+                except Exception:
+                    self.reply(500, {"error": "Could not read the imported résumés."})
+            elif self.path.startswith("/api/resumes/"):
+                try:
+                    found = app.resume_file(self.path.removeprefix("/api/resumes/"))
+                except Exception:
+                    self.reply(500, {"error": "Could not read the original résumé."})
+                    return
+                if found:
+                    self.reply_resume(*found)
+                else:
+                    self.reply(404, {"error": "Résumé not found."})
             else:
                 self.reply(404, {"error": "Not found."})
 

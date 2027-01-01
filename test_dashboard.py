@@ -93,6 +93,50 @@ class DashboardTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     app.action(path, {})
 
+    def test_resume_details_and_replacement(self):
+        previous = os.umask(0o077)
+        self.addCleanup(os.umask, previous)
+
+        def resume(*paragraphs):
+            document = Document()
+            for paragraph in paragraphs:
+                document.add_paragraph(paragraph)
+            stream = BytesIO()
+            document.save(stream)
+            return stream.getvalue()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app = dashboard_server.Dashboard(root / "archive", root / "resume")
+            self.assertEqual(app.resumes(), [])
+
+            def upload(name, data):
+                app.action("/api/resumes", {"files": [{"name": name, "data": base64.b64encode(data).decode()}]})
+
+            def active():
+                return {item["filename"]: item["sections"][0]["items"][0]["text"] for item in app.resumes()}
+
+            first = resume("First version", "Pune, Maharashtra, India", "Skills", "Python")
+            second = resume("Second version")
+            upload("cv.docx", first)
+            details = app.resumes()[0]
+            self.assertEqual([section["title"] for section in details["sections"]], ["Name and contact", "Skills"])
+            self.assertEqual(details["location"]["region"]["city"], "Pune")
+            self.assertEqual(app.resume_file(details["sha256"]), ("cv.docx", first))
+            # The same name replaces, including a return to an earlier version.
+            upload("cv.docx", second)
+            self.assertEqual(active(), {"cv.docx": "Second version"})
+            self.assertIsNone(app.resume_file(details["sha256"]))
+            upload("cv.docx", first)
+            self.assertEqual(active(), {"cv.docx": "First version"})
+            # A different name adds; removing the file and importing again drops it.
+            upload("other.docx", second)
+            self.assertEqual(active(), {"cv.docx": "First version", "other.docx": "Second version"})
+            (root / "resume/other.docx").unlink()
+            for _ in range(2):
+                app.action("/api/resumes", {"files": []})
+                self.assertEqual(active(), {"cv.docx": "First version"})
+
     def test_schedule_validation(self):
         with self.assertRaises(ValueError):
             dashboard_server.schedule_config({"target": 0})

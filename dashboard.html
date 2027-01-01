@@ -29,6 +29,7 @@
         --muted: #becce3;
         --surface: rgba(38, 53, 83, 0.55);
         --radius: 29px;
+        --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
         --glass-shadow:
           0 16px 44px rgba(3, 10, 33, 0.25),
           inset 0 1px 0 rgba(255, 255, 255, 0.24),
@@ -170,6 +171,7 @@
         letter-spacing: -0.7px;
       }
       nav {
+        position: relative;
         display: flex;
         gap: 3px;
         padding: 4px;
@@ -178,6 +180,7 @@
         background: #09142730;
       }
       nav button {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 8px;
@@ -189,8 +192,7 @@
         color: var(--muted);
         transition:
           background 150ms ease,
-          color 150ms ease,
-          box-shadow 150ms ease;
+          color 150ms ease;
         font-weight: 600;
         font-size: 13px;
       }
@@ -200,11 +202,23 @@
       }
       nav button.active {
         color: #142e49;
+        background: transparent;
+      }
+      /* Sits behind the active tab; positioned by movePill(). */
+      .nav-pill {
+        position: absolute;
+        top: 0;
+        left: 0;
+        border: 1px solid #f0fbffc9;
+        border-radius: 100px;
         background: linear-gradient(155deg, #e9faff, #9fc7e8 88%);
-        border-color: #f0fbffc9;
         box-shadow:
           0 4px 12px #080f3455,
           inset 0 1px 1px #ffffff;
+        transition:
+          transform 320ms var(--ease-out),
+          width 320ms var(--ease-out),
+          height 320ms var(--ease-out);
       }
       main {
         min-width: 0;
@@ -220,6 +234,7 @@
       .wide,
       .metrics,
       #onboarding,
+      #profile > .card,
       #profile-settings,
       #settings,
       #history > .card {
@@ -466,6 +481,7 @@
         min-width: 0;
         width: 100%;
         box-shadow: inset 0 2px 5px #070f2525;
+        transition: border-color 150ms ease;
       }
       .fields input::placeholder,
       .fields textarea::placeholder {
@@ -554,6 +570,55 @@
         padding: 13px 0;
         overflow-wrap: anywhere;
       }
+      .resume {
+        border-top: 1px solid var(--line);
+        padding: 16px 0;
+        overflow-wrap: anywhere;
+      }
+      .resume:first-child {
+        border-top: 0;
+        padding-top: 0;
+      }
+      .resume .row {
+        flex-wrap: wrap;
+      }
+      .resume h3 {
+        margin: 0;
+      }
+      .resume a {
+        color: var(--accent-deep);
+        font-weight: 600;
+      }
+      .resume details {
+        border-top: 1px solid var(--line);
+      }
+      .resume summary {
+        padding: 11px 0;
+        color: #f0f5ff;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .resume ul,
+      .resume dl {
+        margin: 0 0 12px;
+      }
+      .resume ul {
+        padding-left: 20px;
+      }
+      .resume li {
+        margin-bottom: 5px;
+      }
+      .resume dt {
+        margin-top: 8px;
+        color: #f0f5ff;
+        font-weight: 600;
+      }
+      .resume dd {
+        margin: 2px 0 0;
+      }
+      .resume details p {
+        margin: 0 0 8px;
+      }
       .upload {
         border: 1px dashed #b4d9f68c;
         background: linear-gradient(125deg, #b1d6fd16, #143e511f);
@@ -576,12 +641,38 @@
         cursor: pointer;
       }
       .notice {
-        padding: 13px 17px;
-        background: #154f49e8;
+        position: fixed;
+        bottom: 24px;
+        left: 0;
+        right: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: fit-content;
+        max-width: min(560px, calc(100% - 28px));
+        margin: 0 auto;
+        padding: 11px 11px 11px 19px;
+        background: #154f49;
         border: 1px solid #89e0c66b;
         color: #e6fff4;
-        border-radius: 18px;
-        margin-bottom: 18px;
+        border-radius: 22px;
+        box-shadow: 0 14px 40px #030a2199;
+        overflow-wrap: anywhere;
+      }
+      .notice button {
+        flex-shrink: 0;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        color: inherit;
+        background: #ffffff1c;
+        transition: background 150ms ease;
+      }
+      .notice button:hover {
+        background: #ffffff38;
       }
       .error {
         background: #672b42;
@@ -629,6 +720,99 @@
         flex-wrap: wrap;
         gap: 10px;
         align-items: center;
+      }
+      /* Motion. Entrances animate the cards, never their section: opacity on an
+         ancestor switches off the cards' backdrop blur until it finishes. */
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(14px);
+        }
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(1turn);
+        }
+      }
+      @keyframes sweep {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(300%);
+        }
+      }
+      /* Replays whenever a section stops being hidden. */
+      main > section > header,
+      main > section .card {
+        animation: rise 420ms var(--ease-out) backwards;
+      }
+      main > section .card {
+        animation-delay: 50ms;
+      }
+      .metric:nth-child(2),
+      main > section > .card ~ .card,
+      form > .card:nth-child(2) {
+        animation-delay: 100ms;
+      }
+      .metric:nth-child(3),
+      form > .card:nth-child(n + 3) {
+        animation-delay: 150ms;
+      }
+      button[aria-busy="true"] {
+        opacity: 0.85;
+        cursor: progress;
+      }
+      button[aria-busy="true"]::before {
+        content: "";
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        margin-right: 9px;
+        vertical-align: -0.14em;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 50%;
+        animation: spin 800ms linear infinite;
+      }
+      /* Always takes up its height, so starting a search moves nothing. */
+      .progress {
+        height: 3px;
+        margin: 4px 0 12px;
+        overflow: hidden;
+        border-radius: 3px;
+        background: #b9e9fa26;
+        opacity: 0;
+        transition: opacity 250ms ease;
+      }
+      .progress.on {
+        opacity: 1;
+      }
+      .progress.on::before {
+        content: "";
+        display: block;
+        width: 34%;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--accent);
+        animation: sweep 1.5s ease-in-out infinite;
+      }
+      /* Browsers without ::details-content simply open instantly. */
+      .job details,
+      .resume details {
+        interpolate-size: allow-keywords;
+      }
+      .job details::details-content,
+      .resume details::details-content {
+        height: 0;
+        overflow: clip;
+        transition:
+          height 240ms var(--ease-out),
+          content-visibility 240ms allow-discrete;
+      }
+      .job details[open]::details-content,
+      .resume details[open]::details-content {
+        height: auto;
       }
       @media (max-width: 920px) {
         .app {
@@ -727,6 +911,13 @@
         *::before,
         *::after {
           transition: none !important;
+          animation: none !important;
+        }
+        button[aria-busy="true"]::before {
+          display: none;
+        }
+        .progress.on::before {
+          width: 100%;
         }
       }
       @media (prefers-reduced-transparency: reduce) {
@@ -743,7 +934,8 @@
       <aside>
         <div class="brand"><span class="logo">JH</span>Job Hunter</div>
         <nav aria-label="Main navigation">
-          <button
+          <span class="nav-pill" id="nav-pill" aria-hidden="true"></span
+          ><button
             data-page="overview"
             aria-label="Overview"
             class="active"
@@ -759,7 +951,12 @@
         </nav>
       </aside>
       <main>
-        <div id="notice" class="notice" role="status" hidden></div>
+        <div id="notice" class="notice" role="status" hidden>
+          <span id="notice-text"></span
+          ><button type="button" id="notice-close" aria-label="Dismiss">
+            ✕
+          </button>
+        </div>
         <section id="overview">
           <header>
             <div>
@@ -770,7 +967,7 @@
             </div>
             <button id="run" class="primary">Run search</button>
           </header>
-          <div id="onboarding" class="card">
+          <div id="onboarding" class="card" hidden>
             <h2>Start with your résumé</h2>
             <p class="muted">
               Upload your PDF or DOCX to identify your current location and set
@@ -808,6 +1005,7 @@
                 Show all
               </button>
             </div>
+            <div id="progress" class="progress"></div>
             <div id="jobs" class="empty">No search results yet.</div>
           </div>
           <div class="card">
@@ -839,13 +1037,19 @@
               </button>
             </div>
             <p class="hint" style="margin-top: 12px">
-              Importing refreshes the active résumé collection from the folder.
-              Existing archive versions are retained.
+              Uploading a file with the same name replaces that résumé. A
+              different name adds another one. Earlier versions stay in your
+              private archive but are no longer used.
             </p>
           </div>
           <div class="card">
-            <h2>Imported résumés</h2>
+            <h2>Your résumés</h2>
+            <p class="hint">
+              This is all the text Job Hunter read from each file. If something
+              is missing here, Job Hunter cannot see it.
+            </p>
             <div id="resume-list" class="muted">No résumés imported.</div>
+            <p id="resume-folder" class="hint"></p>
           </div>
           <form id="profile-settings" class="fields">
             <div class="card">
@@ -1206,14 +1410,107 @@
         profileLoaded = false,
         busy = false,
         jobRenderKey = null,
+        resumeRenderKey = null,
+        jobsShown = { report: null, count: 0 },
+        noticeId = 0,
+        noticeTimer = 0,
+        pollError = null,
         boards = [];
       const text = (id, value) => ($(id).textContent = value);
+      const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
+      const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+      // The page re-renders on every poll, so call these only for real changes.
+      // Resolves when the animation ends, or at once if motion is reduced.
+      function animate(el, keyframes, options = {}) {
+        if (reducedMotion.matches || document.hidden) return Promise.resolve();
+        return el
+          .animate(keyframes, {
+            duration: 320,
+            easing: EASE_OUT,
+            fill: "backwards",
+            ...options,
+          })
+          .finished.catch(() => {});
+      }
+      function rise(el, options) {
+        return animate(
+          el,
+          [{ opacity: 0, transform: "translateY(12px)" }, {}],
+          options,
+        );
+      }
+      function setHidden(el, hidden) {
+        if (el.hidden === hidden) return;
+        el.hidden = hidden;
+        if (!hidden) rise(el);
+      }
+      function countTo(id, value) {
+        const el = $(id);
+        if (el.dataset.value === String(value)) return;
+        const from = Number(el.dataset.value) || 0;
+        el.dataset.value = value;
+        if (
+          typeof value !== "number" ||
+          reducedMotion.matches ||
+          document.hidden
+        ) {
+          el.textContent = value;
+          return;
+        }
+        const start = performance.now();
+        const step = (now) => {
+          if (el.dataset.value !== String(value)) return;
+          const t = Math.min(1, Math.max(0, (now - start) / 600));
+          const eased = 1 - (1 - t) ** 3;
+          el.textContent = Math.round(from + (value - from) * eased);
+          if (t < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
       function notice(message, error = false) {
-        $("notice").hidden = false;
-        $("notice").className = "notice" + (error ? " error" : "");
-        text("notice", message);
+        const el = $("notice"),
+          cls = "notice" + (error ? " error" : "");
+        const repeated =
+          !el.hidden &&
+          el.className === cls &&
+          $("notice-text").textContent === message;
+        noticeId++;
+        el.hidden = false;
+        el.className = cls;
+        text("notice-text", message);
+        el.getAnimations().forEach((a) => a.cancel());
+        if (!repeated) rise(el);
+        clearTimeout(noticeTimer);
+        // Errors stay until they are dismissed or replaced.
+        if (!error) noticeTimer = setTimeout(expireNotice, 6000);
+      }
+      function expireNotice() {
+        if ($("notice").matches(":hover, :focus-within"))
+          noticeTimer = setTimeout(expireNotice, 2000);
+        else hideNotice();
+      }
+      async function hideNotice() {
+        const id = noticeId;
+        clearTimeout(noticeTimer);
+        await animate(
+          $("notice"),
+          [{}, { opacity: 0, transform: "translateY(12px)" }],
+          { duration: 180, easing: "ease-in", fill: "forwards" },
+        );
+        // A newer notice may have arrived while this one was leaving.
+        if (id === noticeId) $("notice").hidden = true;
+      }
+      $("notice-close").onclick = hideNotice;
+      function movePill(animated) {
+        const pill = $("nav-pill"),
+          tab = document.querySelector("nav button.active");
+        pill.style.transition = animated ? "" : "none";
+        pill.style.width = tab.offsetWidth + "px";
+        pill.style.height = tab.offsetHeight + "px";
+        pill.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop}px)`;
       }
       function show(page) {
+        if ($(page).hidden) scrollTo(0, 0);
         document
           .querySelectorAll("main section")
           .forEach((el) => (el.hidden = el.id !== page));
@@ -1223,7 +1520,12 @@
           if (active) el.setAttribute("aria-current", "page");
           else el.removeAttribute("aria-current");
         });
+        movePill(true);
       }
+      // Also covers the first layout, font loading and breakpoint changes.
+      new ResizeObserver(() => movePill(false)).observe(
+        document.querySelector("nav"),
+      );
       document
         .querySelectorAll("[data-page],[data-go]")
         .forEach((el) =>
@@ -1268,6 +1570,82 @@
             .forEach((el) => (el.checked = values.includes(el.value)));
         profileLoaded = true;
       }
+      function resumeItems(items) {
+        const nodes = [];
+        for (const item of items) {
+          const tag = { bullet: "ul", row: "dl" }[item.type];
+          if (!tag) {
+            nodes.push(element("p", item.text));
+            continue;
+          }
+          let list = nodes.at(-1);
+          if (list?.localName !== tag) nodes.push((list = element(tag)));
+          if (tag === "ul") list.append(element("li", item.text));
+          else
+            list.append(element("dt", item.label), element("dd", item.text));
+        }
+        return nodes;
+      }
+      function resumeCard(resume) {
+        const card = element("article", null, "resume"),
+          row = element("div", null, "row"),
+          link = element(
+            "a",
+            /\.pdf$/i.test(resume.filename)
+              ? "View original"
+              : "Download original",
+          );
+        link.href = "/api/resumes/" + resume.sha256;
+        link.target = "_blank";
+        link.rel = "noopener";
+        row.append(element("h3", resume.filename), link);
+        card.append(
+          row,
+          element(
+            "p",
+            "Detected location: " + regionText(resume.location.region),
+            "hint",
+          ),
+        );
+        resume.sections.forEach((section, index) => {
+          const details = element("details");
+          details.open = index === 0;
+          details.append(
+            element("summary", section.title),
+            ...resumeItems(section.items),
+          );
+          card.append(details);
+        });
+        return card;
+      }
+      // Fetched only when the active résumés change, so open sections stay open.
+      async function renderResumes() {
+        const key = JSON.stringify(state.resumes);
+        if (key === resumeRenderKey) return;
+        resumeRenderKey = key;
+        const list = $("resume-list");
+        if (!state.resumes.length) {
+          list.textContent = "No résumés imported.";
+          return;
+        }
+        try {
+          const response = await fetch("/api/resumes");
+          const data = await response.json();
+          if (!response.ok) throw Error(data.error);
+          if (key === resumeRenderKey)
+            list.replaceChildren(...data.resumes.map(resumeCard));
+        } catch {
+          if (key !== resumeRenderKey) return;
+          list.replaceChildren(
+            ...state.resumes.map((r) => element("div", r.filename, "file")),
+            element(
+              "p",
+              "Could not load the résumé details. Restart Job Hunter, then reload this page.",
+              "hint",
+            ),
+          );
+        }
+      }
       function renderForm() {
         const p = state.profile || {},
           s = state.schedule;
@@ -1303,7 +1681,7 @@
         list.replaceChildren();
         if (!boards.length)
           list.append(element("p", "No employer boards added yet.", "hint"));
-        boards.forEach((board, index) => {
+        for (const board of boards) {
           const row = element("div", null, "row file");
           row.append(
             element(
@@ -1313,13 +1691,24 @@
           );
           const remove = element("button", "Remove", "secondary");
           remove.type = "button";
-          remove.onclick = () => {
-            boards.splice(index, 1);
+          remove.onclick = async () => {
+            if (!boards.includes(board)) return;
+            // Update the data first, so saving mid-animation is correct.
+            boards.splice(boards.indexOf(board), 1);
+            row.style.overflow = "hidden";
+            await animate(
+              row,
+              [
+                { height: row.offsetHeight + "px" },
+                { height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0 },
+              ],
+              { duration: 200, fill: "forwards" },
+            );
             renderBoards();
           };
           row.append(remove);
           list.append(row);
-        });
+        }
       }
       $("add-board").onclick = () => {
         const provider = $("board-provider").value,
@@ -1343,11 +1732,12 @@
         $("board-employer").value = "";
         $("board-slug").value = "";
         renderBoards();
+        rise($("board-list").lastElementChild);
       };
       function updateCron() {
         const f = $("frequency").value;
-        $("hour-label").hidden = f === "hourly";
-        $("weekday-label").hidden = f !== "weekly";
+        setHidden($("hour-label"), f === "hourly");
+        setHidden($("weekday-label"), f !== "weekly");
         text(
           "cron",
           [
@@ -1402,7 +1792,10 @@
         );
         $("toggle-results").hidden = jobs.length <= target;
         text("toggle-results", showAll ? "Show session target" : "Show all");
-        for (const j of visible) {
+        // "Show all" animates only the rows it adds.
+        const alreadyShown = jobsShown.report === r?.id ? jobsShown.count : 0;
+        jobsShown = { report: r?.id, count: visible.length };
+        for (const [index, j] of visible.entries()) {
           const card = element("article", null, "job"),
             row = element("div", null, "row"),
             left = element("div");
@@ -1465,6 +1858,8 @@
             card.append(details);
           }
           container.append(card);
+          if (index >= alreadyShown)
+            rise(card, { delay: Math.min(index - alreadyShown, 8) * 45 });
         }
       }
       function render() {
@@ -1490,6 +1885,8 @@
         $("run").disabled =
           busy || state.running || !state.resumes.length || !state.profile;
         text("run", state.running ? "Searching…" : "Run search");
+        $("run").setAttribute("aria-busy", state.running);
+        $("progress").classList.toggle("on", state.running);
         text(
           "overview-sub",
           state.profile
@@ -1499,8 +1896,8 @@
                 regionText(state.profile.region || {})
             : "Find roles that fit your experience and location.",
         );
-        text("match-count", r ? r.jobs.length : "—");
-        text(
+        countTo("match-count", r ? r.jobs.length : "—");
+        countTo(
           "new-count",
           r ? (r.new_matches ?? r.counts?.["New match"] ?? 0) : "—",
         );
@@ -1524,19 +1921,13 @@
               ? " (conflicting résumé locations)"
               : ""),
         );
-        $("resume-list").replaceChildren();
-        if (!state.resumes.length)
-          $("resume-list").textContent = "No résumés imported.";
-        for (const file of state.resumes)
-          $("resume-list").append(element("div", file.filename, "file"));
-        if (state.folder_files.length)
-          $("resume-list").append(
-            element(
-              "p",
-              "Local folder: " + state.folder_files.join(", "),
-              "hint",
-            ),
-          );
+        renderResumes();
+        text(
+          "resume-folder",
+          state.folder_files.length
+            ? "Local folder: " + state.folder_files.join(", ")
+            : "",
+        );
         renderJobs();
         $("coverage").replaceChildren();
         if (!r?.coverage?.length)
@@ -1586,9 +1977,10 @@
           notice(state.message);
         render();
       }
-      async function action(path, data) {
+      async function action(path, data, button) {
         if (busy) return;
         busy = true;
+        button?.setAttribute("aria-busy", "true");
         try {
           const response = await fetch(path, {
             method: "POST",
@@ -1609,6 +2001,7 @@
           notice(error.message, true);
         } finally {
           busy = false;
+          button?.removeAttribute("aria-busy");
           if (state) render();
         }
       }
@@ -1620,52 +2013,60 @@
       }
       $("profile-settings").addEventListener("submit", (event) => {
         event.preventDefault();
-        action("/api/profile", {
-          region: Object.fromEntries(
-            ["country", "country_code", "state", "city"].map((id) => [
-              id,
-              $(id).value,
-            ]),
-          ),
-          locations: lines("locations"),
-          include_current_region: $("include_current_region").checked,
-          all_locations: $("all_locations").checked,
-          work_types: [
-            ...document.querySelectorAll("[name=work_type]:checked"),
-          ].map((el) => el.value),
-          employment_types: [
-            ...document.querySelectorAll("[name=employment_type]:checked"),
-          ].map((el) => el.value),
-          currency: $("currency").value,
-          current_ctc: $("current_ctc").value,
-          expected_ctc: $("expected_ctc").value,
-          visa_option: $("visa_option").value,
-          visa_notes: $("visa_notes").value,
-        });
+        action(
+          "/api/profile",
+          {
+            region: Object.fromEntries(
+              ["country", "country_code", "state", "city"].map((id) => [
+                id,
+                $(id).value,
+              ]),
+            ),
+            locations: lines("locations"),
+            include_current_region: $("include_current_region").checked,
+            all_locations: $("all_locations").checked,
+            work_types: [
+              ...document.querySelectorAll("[name=work_type]:checked"),
+            ].map((el) => el.value),
+            employment_types: [
+              ...document.querySelectorAll("[name=employment_type]:checked"),
+            ].map((el) => el.value),
+            currency: $("currency").value,
+            current_ctc: $("current_ctc").value,
+            expected_ctc: $("expected_ctc").value,
+            visa_option: $("visa_option").value,
+            visa_notes: $("visa_notes").value,
+          },
+          event.submitter,
+        );
       });
       $("settings").addEventListener("submit", (event) => {
         event.preventDefault();
-        action("/api/config", {
-          roles: lines("roles"),
-          skills: lines("skills"),
-          exclusions: lines("exclusions"),
-          boards: boards.map((b) => [b.provider, b.slug, b.employer].join(":")),
-          feeds: [...document.querySelectorAll("[name=feed]:checked")].map(
-            (el) => el.value,
-          ),
-          schedule: {
-            enabled: $("enabled").checked,
-            frequency: $("frequency").value,
-            timezone: $("timezone").value,
-            hour: Number($("hour").value),
-            minute: Number($("minute").value),
-            weekday: Number($("weekday").value),
-            target: Number($("target").value),
+        action(
+          "/api/config",
+          {
+            roles: lines("roles"),
+            skills: lines("skills"),
+            exclusions: lines("exclusions"),
+            boards: boards.map((b) => [b.provider, b.slug, b.employer].join(":")),
+            feeds: [...document.querySelectorAll("[name=feed]:checked")].map(
+              (el) => el.value,
+            ),
+            schedule: {
+              enabled: $("enabled").checked,
+              frequency: $("frequency").value,
+              timezone: $("timezone").value,
+              hour: Number($("hour").value),
+              minute: Number($("minute").value),
+              weekday: Number($("weekday").value),
+              target: Number($("target").value),
+            },
           },
-        });
+          event.submitter,
+        );
       });
       $("run").onclick = () => action("/api/run", {});
-      $("scan").onclick = () => action("/api/resumes", { files: [] });
+      $("scan").onclick = () => action("/api/resumes", { files: [] }, $("scan"));
       $("toggle-results").onclick = () => {
         showAll = !showAll;
         renderJobs();
@@ -1694,15 +2095,28 @@
                 }),
             ),
           );
-          await action("/api/resumes", { files: encoded });
+          await action("/api/resumes", { files: encoded }, $("upload"));
           $("files").value = "";
         } catch (error) {
           notice(error.message, true);
         }
       };
-      refresh().catch((e) => notice(e.message, true));
+      async function poll() {
+        try {
+          await refresh();
+          // Connection restored: clear the error this poll raised, nothing else.
+          if (pollError && $("notice-text").textContent === pollError)
+            hideNotice();
+          pollError = null;
+        } catch (error) {
+          // Report an outage once, so a dismissed error stays dismissed.
+          if (pollError !== error.message) notice(error.message, true);
+          pollError = error.message;
+        }
+      }
+      poll();
       setInterval(() => {
-        if (!busy) refresh().catch((e) => notice(e.message, true));
+        if (!busy) poll();
       }, 5000);
     </script>
   </body>
