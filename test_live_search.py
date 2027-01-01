@@ -1,0 +1,154 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError, URLError
+
+from cryptography.fernet import Fernet
+
+from live_search import (REVIEW_CHECKS, all_records, confirm_review, dashboard, profile,
+                         save_record, search)
+from sources import connect
+
+
+class SearchTests(unittest.TestCase):
+    def test_search_history_and_coverage(self):
+        db = connect(":memory:")
+        self.addCleanup(db.close)
+        cipher = Fernet(Fernet.generate_key())
+        config = profile(["Engineer"], ["Remote"], ["Python"], [
+            "greenhouse:example:Example", "lever:sample:Sample",
+            "lever:offline:Offline", "lever:excluded:Excluded"], ["Excluded"])
+
+        def provider(board):
+            if board["slug"] == "example":
+                return {"jobs": [{"id": 1, "title": "Engineer", "location": {"name": "Remote"},
+                                  "absolute_url": "https://example.org/1?utm_source=feed",
+                                  "content": "<p>Python</p>"},
+                                 {"id": 2, "title": "Accountant", "location": {"name": "Remote"},
+                                  "absolute_url": "https://example.org/2"}]}
+            if board["slug"] == "sample":
+                return [{"id": "x", "text": "Engineer", "categories": {"location": "Remote"},
+                         "hostedUrl": "https://example.org/1"},
+                        {"id": "y", "text": "Engineer", "categories": {"location": "Remote"},
+                         "hostedUrl": "https://example.org/3"}]
+            if board["slug"] == "offline":
+                raise URLError("offline")
+            self.fail("Excluded board was queried")
+
+        first = search(db, cipher, config, provider)
+        self.assertEqual(first["counts"], {"New match": 2})
+        self.assertEqual(first["jobs"][0]["matched_skills"], ["Python"])
+        self.assertEqual([c["status"] for c in first["coverage"]],
+                         ["Checked", "Checked", "Unavailable", "Excluded"])
+        with db:
+            save_record(db, cipher, "job-status", {"url": "https://example.org/1", "status": "submitted"})
+        second = search(db, cipher, config, provider)
+        self.assertEqual(second["counts"], {"History": 1, "Previously seen": 1})
+        self.assertEqual(second["jobs"][0]["status"], "submitted")
+        self.assertEqual(len(all_records(db, cipher, "live-search")), 2)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "results.html"
+            dashboard(second, path)
+            self.assertIn("Previously seen (1)", path.read_text())
+        self.assertNotIn(b"example.org", db.execute("SELECT payload FROM source").fetchone()[0])
+
+    def test_invalid_profile(self):
+        with self.assertRaises(ValueError):
+            profile(["  "], [], [], ["lever:sample:Sample"], [])
+        with self.assertRaises(ValueError):
+            profile(["Engineer"], [], [], ["lever:../bad:Sample"], [])
+
+
+    def test_budget_counts_pagination_details_and_later_sources(self):
+        db, cipher = connect(":memory:"), Fernet(Fernet.generate_key())
+        self.addCleanup(db.close)
+        config = profile(["Engineer"], [], [], ["smartrecruiters:sample:Sample", "lever:other:Other"], [])
+        page = {"content": [{"id": "one", "name": "Engineer"}, {"id": "two", "name": "Engineer"}],
+                "totalFound": 2}
+        detail = {"id": "one", "name": "Engineer", "postingUrl": "https://jobs.smartrecruiters.com/sample/one",
+                  "active": True, "location": {"city": "London"}}
+        with patch("job_providers.request_data", side_effect=[page, detail]) as mock:
+            report = search(db, cipher, config, max_lookups=2)
+        self.assertEqual(mock.call_count, 2)
+        self.assertEqual(report["budget"], {"limit": 2, "used": 2, "exhausted": True})
+        self.assertEqual([source["status"] for source in report["coverage"]],
+                         ["Partial (lookup budget)", "Not checked (lookup budget)"])
+        self.assertEqual(report["counts"], {"New match": 1})
+        self.assertEqual(report["assessment_counts"], {"HOLD": 1})
+        self.assertEqual(report["gap"], 10)
+        self.assertGreaterEqual(report["duration_seconds"], 0)
+
+    def test_retry_counts_and_denied_access(self):
+        db, cipher = connect(":memory:"), Fernet(Fernet.generate_key())
+        self.addCleanup(db.close)
+        config = profile(["Engineer"], [], [], ["lever:retry:Retry", "lever:denied:Denied"], [])
+        transient = HTTPError("https://api.lever.co", 503, "Unavailable", {"Retry-After": "0"}, None)
+        denied = HTTPError("https://api.lever.co", 403, "Forbidden", {}, None)
+        with patch("job_providers.request_data", side_effect=[transient, [], denied]) as mock, patch("job_providers.time.sleep"):
+            report = search(db, cipher, config, max_lookups=4)
+        self.assertEqual(mock.call_count, 3)
+        self.assertEqual(report["budget"]["used"], 3)
+        self.assertEqual([source["lookups"] for source in report["coverage"]], [2, 1])
+        self.assertEqual([source["status"] for source in report["coverage"]], ["Checked", "HTTP 403"])
+
+    def test_review_first_qualification_reserve_and_invalidation(self):
+        db, cipher = connect(":memory:"), Fernet(Fernet.generate_key())
+        self.addCleanup(db.close)
+        config = profile(["Engineer"], [], ["Python"], ["greenhouse:sample:Sample"], [])
+        item = {"id": 1, "title": "Engineer", "location": {"name": "London"},
+                "absolute_url": "https://example.org/one", "content": "Python"}
+        provider = lambda board: {"jobs": [item, {**item, "id": 2, "active": False}]}
+        initial = search(db, cipher, config, provider)
+        self.assertEqual(len(initial["jobs"]), 1)
+        job = initial["jobs"][0]
+        self.assertEqual(job["assessment"]["verification"]["opening"], "OPEN")
+        self.assertEqual(job["assessment"]["decision"], "HOLD")
+        with self.assertRaises(ValueError):
+            confirm_review(db, cipher, initial["id"], job["id"], snapshot_hash=job["snapshot_hash"],
+                           confirmations={}, evidence_note="Candidate attestation")
+        confirm_review(db, cipher, initial["id"], job["id"], snapshot_hash=job["snapshot_hash"],
+                       confirmations=dict.fromkeys(REVIEW_CHECKS, True), evidence_note="Candidate attestation")
+        qualified = search(db, cipher, config, provider)
+        self.assertEqual(qualified["new_pursue"], 1)
+        self.assertEqual(qualified["gap"], 9)
+        self.assertEqual(qualified["jobs"][0]["queue_group"], "New Pursue")
+        self.assertEqual(qualified["jobs"][0]["snapshot_hash"], job["snapshot_hash"])
+        reserve = search(db, cipher, config, provider)
+        self.assertEqual(reserve["reserve_pursue"], 1)
+        self.assertEqual(reserve["new_pursue"], 0)
+        item["content"] = "Python and Kubernetes"
+        changed = search(db, cipher, config, provider)
+        self.assertEqual(changed["jobs"][0]["assessment"]["decision"], "HOLD")
+        item["content"] = "Python"
+        with db:
+            save_record(db, cipher, "resume-registry", {"claims": []})
+        evidence_changed = search(db, cipher, config, provider)
+        self.assertEqual(evidence_changed["jobs"][0]["assessment"]["decision"], "HOLD")
+
+    def test_alias_history_and_run_id_guard(self):
+        db, cipher = connect(":memory:"), Fernet(Fernet.generate_key())
+        self.addCleanup(db.close)
+        config = profile(["Engineer"], [], [], ["greenhouse:sample:Sample"], [])
+        item = {"id": 1, "title": "Engineer", "location": {"name": "London"},
+                "absolute_url": "https://example.org/first"}
+        provider = lambda board: {"jobs": [item, {**item, "absolute_url": "https://example.org/alias"}]}
+        with db:
+            save_record(db, cipher, "job-status", {"url": "https://example.org/alias", "status": "submitted"})
+        def reject(db):
+            self.assertTrue(db.in_transaction)
+            raise RuntimeError("Lease lost")
+        with self.assertRaises(RuntimeError):
+            search(db, cipher, config, provider, run_id="fixed", commit_guard=reject)
+        self.assertEqual(all_records(db, cipher, "live-search"), [])
+        report = search(db, cipher, config, provider, run_id="fixed")
+        job = report["jobs"][0]
+        self.assertEqual(job["group"], "History")
+        self.assertEqual(job["assessment"]["decision"], "SKIP")
+        self.assertEqual(job["aliases"], ["https://example.org/first", "https://example.org/alias"])
+        repeat = search(db, cipher, config, lambda board: self.fail("Unexpected lookup"), run_id="fixed")
+        self.assertEqual(repeat, report)
+
+
+if __name__ == "__main__":
+    unittest.main()
