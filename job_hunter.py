@@ -10,10 +10,9 @@ from cryptography.fernet import Fernet, InvalidToken
 import live_search
 from job_providers import FEEDS
 from career_import import import_career, latest
-from queue_demo import dashboard, prepare
 from resume_registry import import_collection, require_resume, ResumeRequired
 from resume_location import configured_location, resume_location
-from sources import canonical, connect, ingest, now
+from sources import connect, ingest
 
 DEFAULT_RESUME_DIR = Path(__file__).resolve().parent / "resume"
 
@@ -76,22 +75,8 @@ def main():
     configure.add_argument("--include-remote", action="store_true")
     commands.add_parser("locate", help="Inspect the location reported in your imported résumés")
     commands.add_parser("search", help="Check configured public job sources")
-    inspect_search = commands.add_parser("search-report", help="Inspect a private search report and review identifiers")
+    inspect_search = commands.add_parser("search-report", help="Inspect a private search report")
     inspect_search.add_argument("--run-id")
-    confirm = commands.add_parser("confirm-review", help="Confirm a reviewed job's essential criteria locally")
-    confirm.add_argument("--run-id", required=True)
-    confirm.add_argument("--job-id", required=True)
-    confirm.add_argument("--snapshot-hash", required=True)
-    for field in ("employer-identity", "technical-fit", "practical-fit", "work-authorization", "risk-reviewed"):
-        confirm.add_argument("--confirm-" + field, action="store_true", required=True)
-    confirm.add_argument("--evidence-id", action="append", default=[])
-    confirm.add_argument("--evidence-note-file", type=Path)
-    mark = commands.add_parser("mark", help="Record your own application status")
-    mark.add_argument("--url", required=True)
-    mark.add_argument("--status", required=True, choices=[
-        "shortlisted", "submitted", "interviewing", "rejected", "offer", "withdrawn", "skipped", "closed"])
-    demo = commands.add_parser("demo", help="Prepare synthetic jobs offline")
-    demo.add_argument("--out", type=Path, default=Path("demo"))
     imp = commands.add_parser("import")
     imp.add_argument("kind", choices=["engineering","architecture","applied-ai","evidence","tracker"])
     imp.add_argument("path", type=Path)
@@ -109,17 +94,13 @@ def main():
     career_mode = career.add_mutually_exclusive_group(required=True)
     career_mode.add_argument("--dry-run", action="store_true")
     career_mode.add_argument("--commit", metavar="PREVIEW")
-    commands.add_parser("doctor", help="Check local archive integrity and rendering prerequisites")
+    commands.add_parser("doctor", help="Check local archive integrity and résumé extraction tools")
     commands.add_parser("metrics", help="Inspect aggregate discovery metrics")
     export = commands.add_parser("export", help="Export a private job history summary")
     export.add_argument("--format", choices=["markdown", "csv"], required=True)
     export.add_argument("--out", type=Path, required=True)
-    prepare_packet = commands.add_parser("prepare", help="Generate a private draft packet for a discovered job")
-    prepare_packet.add_argument("--url", required=True)
-    prepare_packet.add_argument("--variant", choices=["engineering", "architecture", "applied-ai"])
-    prepare_packet.add_argument("--source", help="Select an imported résumé filename or SHA-256")
-    run = commands.add_parser("run", help="Run the local preparation worker")
-    run.add_argument("--mode", choices=["prepare"], default="prepare")
+    run = commands.add_parser("run", help="Run the local job discovery worker")
+    run.add_argument("--mode", choices=["discovery"], default="discovery")
     run.add_argument("--timezone", default="UTC", help="IANA timezone for scheduling")
     run.add_argument("--scheduled-date", help="Local date in YYYY-MM-DD format")
     run.add_argument("--supplementary", action="store_true")
@@ -135,31 +116,13 @@ def main():
     restore = commands.add_parser("restore-backup", help="Restore a verified archive to a new SQLite file")
     restore.add_argument("--path", type=Path, required=True)
     restore.add_argument("--out", type=Path, required=True)
-    form_preview = commands.add_parser("form-preview", help="Review proposed fields and attachments locally")
-    form_preview.add_argument("--packet-id", required=True)
-    form_preview.add_argument("--fields", type=Path, help="Private JSON object of candidate-entered field values")
-    form_preview.add_argument("--attach-resume", action="store_true")
-    form_approve = commands.add_parser("form-approve", help="Approve an exact local form review")
-    form_approve.add_argument("--review-id", required=True)
-    form_approve.add_argument("--review-hash", required=True)
-    for name in ("form-revoke", "form-status"):
-        form_command = commands.add_parser(name, help="Revoke or inspect a local form approval")
-        form_command.add_argument("--approval-id", required=True)
-    commands.add_parser("history", help="Inspect private job history")
+    commands.add_parser("history", help="Inspect previous discovery sessions")
     commands.add_parser("candidate", help="Inspect the private candidate registry")
     args = cli.parse_args()
     if args.command == "dashboard":
         from dashboard_server import serve
         serve(args.data_dir, args.port, open_browser=not args.no_browser)
         return
-    if args.command == "demo":
-        root = args.out.resolve()
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        report = prepare(connect(root/"demo.sqlite"),root)
-        dashboard(report,root)
-        print("Synthetic queue", report["new"], "new, gap", report["gap"], root/"index.html")
-        return
-
     root, db, cipher, key = open_archive(args, cli)
     try:
         if args.command in {"configure", "search", "run", "resume"}:
@@ -197,12 +160,11 @@ def main():
                 cli.error("Run configure before searching.")
             config = saved["config"]
             config["excluded_employers"] += registry.get("profile_preferences", {}).get("excluded_employers", [])
-            report = live_search.search(db, cipher, config)
+            report = live_search.search(db, cipher, config, discovery_only=True)
             report_path = root / "search-results.html"
             live_search.dashboard(report, report_path)
             result = {"run_id": report["id"], "counts": report["counts"], "coverage": report["coverage"],
-                      "assessment_counts": report.get("assessment_counts", {}),
-                      "new_pursue": report.get("new_pursue", 0), "gap": report.get("gap", 10),
+                      "new_matches": report["new_matches"], "gap": report.get("gap", 10),
                       "report": str(report_path)}
         elif args.command in {"doctor", "metrics", "export"}:
             import archive_tools
@@ -212,22 +174,14 @@ def main():
                 result = archive_tools.metrics(db, cipher)
             else:
                 result = archive_tools.export_history(db, cipher, args.out, args.format)
-        elif args.command == "prepare":
-            from resume_preparation import prepare as prepare_draft
-            report = latest(db, cipher, "live-search") or {"jobs": []}
-            url = canonical(args.url)
-            job = next((job for job in report["jobs"] if job["url"] == url), None)
-            if job is None:
-                cli.error("Select a job from the latest search report.")
-            result = prepare_draft(db, cipher, root, job, variant=args.variant, source=args.source)
         elif args.command in {"run", "resume", "status", "backup", "verify-backup", "restore-backup"}:
             import worker
             if args.command == "run":
-                result = worker.run_prepare(db, cipher, root, timezone_name=args.timezone,
+                result = worker.run_search(db, cipher, root, timezone_name=args.timezone,
                                             scheduled_date=args.scheduled_date, supplementary=args.supplementary,
                                             dry_run=args.dry_run)
             elif args.command == "resume":
-                result = worker.run_prepare(db, cipher, root, run_id=args.run_id)
+                result = worker.run_search(db, cipher, root, run_id=args.run_id)
             elif args.command == "status":
                 result = worker.status(db, cipher, args.run_id)
             elif args.command == "backup":
@@ -236,37 +190,14 @@ def main():
                 result = worker.verify_backup(args.path, cipher)
             else:
                 result = worker.restore_backup(args.path, cipher, args.out)
-        elif args.command.startswith("form-"):
-            import form_review
-            if args.command == "form-preview":
-                fields = json.loads(args.fields.read_text(encoding="utf-8")) if args.fields else {}
-                result = form_review.preview(db, cipher, root, args.packet_id, fields, args.attach_resume)
-            elif args.command == "form-approve":
-                result = form_review.approve(db, cipher, root, args.review_id, args.review_hash)
-            elif args.command == "form-revoke":
-                result = form_review.revoke(db, cipher, args.approval_id)
-            else:
-                result = form_review.status(db, cipher, root, args.approval_id)
         elif args.command == "search-report":
             reports = live_search.all_records(db, cipher, "live-search")
             result = next((report for report in reversed(reports) if report["id"] == args.run_id), None) if args.run_id else (reports[-1] if reports else None)
             if result is None:
                 cli.error("No matching search report.")
-        elif args.command == "confirm-review":
-            confirmations = {field: getattr(args, "confirm_" + field) for field in
-                             ("employer_identity", "technical_fit", "practical_fit", "work_authorization", "risk_reviewed")}
-            evidence_note = args.evidence_note_file.read_text(encoding="utf-8") if args.evidence_note_file else ""
-            result = live_search.confirm_review(db, cipher, args.run_id, args.job_id,
-                                                snapshot_hash=args.snapshot_hash, confirmations=confirmations,
-                                                evidence_ids=args.evidence_id, evidence_note=evidence_note)
-        elif args.command == "mark":
-            with db:
-                live_search.save_record(db, cipher, "job-status", {
-                    "id": str(uuid.uuid4()), "url": canonical(args.url), "status": args.status, "created": now()})
-            result = {"status": args.status}
         elif args.command == "history":
-            result = latest(db, cipher, "career-tracker") or {"jobs": []}
-            result["manual_status_events"] = live_search.all_records(db, cipher, "job-status")
+            result = {"sessions": [{key: report[key] for key in ("id", "created", "counts", "coverage")}
+                                   for report in live_search.all_records(db, cipher, "live-search")]}
         elif args.command == "import-career":
             result = import_career(db, key, args.directory, args.commit)
         elif args.command == "candidate":

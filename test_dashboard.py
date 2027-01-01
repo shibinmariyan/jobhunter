@@ -64,9 +64,12 @@ class DashboardTests(unittest.TestCase):
             actual_search = live_search.search
 
             def offline_search(db, cipher, config, **kwargs):
-                return actual_search(db, cipher, config, provider_fetch=lambda _board: {"jobs": []}, **kwargs)
+                return actual_search(db, cipher, config, provider_fetch=lambda _board: {"jobs": [{
+                    "id": 1, "title": "Engineer", "location": {"name": "Dubai"},
+                    "absolute_url": "https://example.org/1"}]}, **kwargs)
 
-            with patch("worker.live_search.search", side_effect=offline_search) as search:
+            with patch("worker.live_search.search", side_effect=offline_search) as search, \
+                    patch("worker._prepare_packets") as packets:
                 for slot in (first, second):
                     self.assertTrue(app.launch(slot))
                     deadline = time.monotonic() + 5
@@ -74,12 +77,21 @@ class DashboardTests(unittest.TestCase):
                         time.sleep(.02)
                     self.assertFalse(app.running)
                     self.assertFalse(app.launch(slot))
+                    report = app.state()["report"]
+                    self.assertEqual(report["new_matches"], 1 if slot == first else 0)
+                    self.assertEqual(report["gap"], 2 if slot == first else 3)
+                    self.assertNotIn("worker_packets", report)
+                    self.assertNotIn("queue_group", report["jobs"][0])
                 self.assertEqual(search.call_count, 2)
+                packets.assert_not_called()
             state = app.state()
-            self.assertEqual(state["report"]["target_new_pursue"], 3)
+            self.assertEqual(state["report"]["target"], 3)
             self.assertEqual(state["report"]["gap"], 3)
             self.assertEqual(len(state["runs"]), 2)
-            self.assertTrue(all(run["state"] == "complete" for run in state["runs"]))
+            self.assertTrue(all(run["state"] == "complete" and run["mode"] == "discovery" for run in state["runs"]))
+            for path in ("/api/status", "/api/review"):
+                with self.assertRaises(ValueError):
+                    app.action(path, {})
 
     def test_schedule_validation(self):
         with self.assertRaises(ValueError):

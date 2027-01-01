@@ -121,23 +121,6 @@
         color: var(--accent-deep);
         font-weight: 680;
       }
-      aside small {
-        margin-top: auto;
-        padding: 14px 12px;
-        background: #edf4f4;
-        border-radius: 12px;
-        font-size: 12px;
-        line-height: 1.65;
-      }
-      aside small::before {
-        content: "";
-        display: inline-block;
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: #368a73;
-        margin-right: 7px;
-      }
       main {
         max-width: 1520px;
         width: 100%;
@@ -381,10 +364,6 @@
         font-size: 12px;
         font-weight: 650;
       }
-      .hold {
-        background: #fff0cf;
-        color: #815d13;
-      }
       .job {
         padding: 18px 0;
         border-top: 1px solid var(--line);
@@ -403,10 +382,6 @@
       }
       .job a:hover {
         text-decoration: underline;
-      }
-      .job select {
-        max-width: 155px;
-        font-size: 13px;
       }
       .job details {
         margin: 9px 0;
@@ -532,9 +507,6 @@
           padding: 10px 9px;
           font-size: 14px;
         }
-        aside small {
-          display: none;
-        }
         main {
           padding: 23px 16px;
         }
@@ -602,10 +574,6 @@
             Search history
           </button>
         </nav>
-        <small
-          >Local workspace<br />Your résumé and archive stay on this
-          machine.</small
-        >
       </aside>
       <main>
         <div id="notice" class="notice" role="status" hidden></div>
@@ -634,8 +602,8 @@
               ><small>Across checked sources</small>
             </div>
             <div class="card metric">
-              <span class="muted">Qualified new jobs</span
-              ><strong id="qualified-count">—</strong
+              <span class="muted">New matches</span
+              ><strong id="new-count">—</strong
               ><small id="goal-label">Session target</small>
             </div>
             <div class="card metric">
@@ -649,7 +617,8 @@
               <div>
                 <h2>Latest openings</h2>
                 <p class="muted" id="result-summary">
-                  Your search results will appear here.
+                  Find matching vacancies and open the employer listing to
+                  apply.
                 </p>
               </div>
               <button class="secondary" id="toggle-results" hidden>
@@ -1006,8 +975,8 @@
                     max="50"
                     required
                   /><span class="hint"
-                    >Target for qualified openings and maximum draft packets.
-                    Other matches remain available.</span
+                    >Target number of new matches per session. All matches
+                    remain available.</span
                   ></label
                 >
               </div>
@@ -1036,8 +1005,8 @@
                   <th>Started</th>
                   <th>Status</th>
                   <th>Phase</th>
-                  <th>Qualified new</th>
-                  <th>Drafts</th>
+                  <th>New matches</th>
+                  <th>Total matches</th>
                 </tr>
               </thead>
               <tbody id="runs"></tbody>
@@ -1215,22 +1184,20 @@
         const key = JSON.stringify([
           r?.id,
           showAll,
-          r?.jobs?.map((j) => j.status),
-          r?.target_new_pursue,
+          r?.target || r?.target_new_pursue,
           state.schedule.target,
         ]);
         if (key === jobRenderKey) return;
         jobRenderKey = key;
         container.replaceChildren();
         const jobs = r?.jobs || [];
-        const target = r?.target_new_pursue || state.schedule.target;
+        const target =
+          r?.target || r?.target_new_pursue || state.schedule.target;
         const sorted = [...jobs].sort(
           (a, b) =>
-            Number(b.queue_group === "New Pursue") -
-              Number(a.queue_group === "New Pursue") ||
-            Number(b.queue_group === "Reserve") -
-              Number(a.queue_group === "Reserve") ||
-            Number(b.group === "New match") - Number(a.group === "New match"),
+            Number(b.group === "New match") - Number(a.group === "New match") ||
+            Number(b.verified_open) - Number(a.verified_open) ||
+            (b.matched_skills?.length || 0) - (a.matched_skills?.length || 0),
         );
         const visible = showAll ? sorted : sorted.slice(0, target);
         container.className = visible.length ? "" : "empty";
@@ -1246,8 +1213,9 @@
                 " of " +
                 jobs.length +
                 " matches · " +
-                new Date(r.created).toLocaleString()
-            : "Your search results will appear here.",
+                new Date(r.created).toLocaleString() +
+                " · Open a listing to apply directly."
+            : "Open a matching listing to apply directly.",
         );
         $("toggle-results").hidden = jobs.length <= target;
         text("toggle-results", showAll ? "Show session target" : "Show all");
@@ -1267,8 +1235,8 @@
             left,
             element(
               "span",
-              j.queue_group || j.group,
-              j.queue_group === "Hold" ? "tag hold" : "tag",
+              j.group === "New match" ? "New match" : "Previously seen",
+              "tag",
             ),
           );
           card.append(row);
@@ -1276,6 +1244,7 @@
             element(
               "p",
               [
+                j.verified_open ? "Employer listing" : "Verify opening",
                 j.work_type,
                 j.employment_type?.replaceAll("_", " "),
                 j.salary,
@@ -1287,9 +1256,9 @@
               "muted",
             ),
           );
-          const link = element("a", "Open original listing ↗");
+          const link = element("a", "View job ↗");
           try {
-            const url = new URL(j.apply_url || j.url);
+            const url = new URL(j.url || j.apply_url);
             if (url.protocol === "https:") {
               link.href = url.href;
               link.target = "_blank";
@@ -1297,100 +1266,20 @@
               card.append(link);
             }
           } catch {}
-          if (j.assessment?.reasons?.length) {
-            const details = element("details");
-            details.append(
-              element("summary", "Review details"),
-              element("p", j.assessment.reasons.join(" · ")),
+          if (j.matched_skills?.length)
+            card.append(
+              element(
+                "p",
+                "Matched skills: " + j.matched_skills.join(", "),
+                "hint",
+              ),
             );
-            for (const question of j.assessment.resolving_questions || [])
+          if (j.assessment?.resolving_questions?.length) {
+            const details = element("details");
+            details.append(element("summary", "Details to check"));
+            for (const question of j.assessment.resolving_questions)
               details.append(element("p", question, "hint"));
             card.append(details);
-          }
-          const status = element("select");
-          status.setAttribute(
-            "aria-label",
-            "Application status for " + j.title,
-          );
-          const placeholder = element("option", "Track application");
-          placeholder.value = "";
-          status.append(placeholder);
-          for (const value of [
-            "shortlisted",
-            "submitted",
-            "interviewing",
-            "rejected",
-            "offer",
-            "withdrawn",
-            "skipped",
-            "closed",
-          ]) {
-            const option = element(
-              "option",
-              value[0].toUpperCase() + value.slice(1),
-            );
-            option.value = value;
-            status.append(option);
-          }
-          status.value = [...status.options].some((o) => o.value === j.status)
-            ? j.status
-            : "";
-          status.addEventListener("change", () => {
-            if (status.value)
-              action("/api/status", { url: j.url, status: status.value });
-          });
-          const controls = element("div", null, "actions");
-          controls.style.marginTop = "12px";
-          controls.append(status);
-          card.append(controls);
-          if (
-            j.assessment?.decision === "HOLD" &&
-            j.assessment?.verification?.opening === "OPEN" &&
-            !status.value
-          ) {
-            const review = element("details");
-            review.append(element("summary", "Confirm job review"));
-            const form = element("form", null, "fields");
-            const checks = {
-              employer_identity: "I verified the employer identity",
-              technical_fit: "I meet the essential technical requirements",
-              practical_fit:
-                "I reviewed compensation, location and practical terms",
-              work_authorization: "I verified my work authorization",
-              risk_reviewed: "I reviewed the employer and risk signals",
-            };
-            const inputs = {};
-            for (const [key, label] of Object.entries(checks)) {
-              const wrapper = element("label", null, "check");
-              const input = element("input");
-              input.type = "checkbox";
-              input.required = true;
-              inputs[key] = input;
-              wrapper.append(input, document.createTextNode(label));
-              form.append(wrapper);
-            }
-            const note = element("textarea");
-            note.required = true;
-            note.maxLength = 10000;
-            note.placeholder = "Record your evidence or review notes";
-            note.setAttribute("aria-label", "Review evidence");
-            const save = element("button", "Save review", "secondary");
-            save.type = "submit";
-            form.append(note, save);
-            form.onsubmit = (e) => {
-              e.preventDefault();
-              action("/api/review", {
-                run_id: r.id,
-                job_id: j.id,
-                snapshot_hash: j.snapshot_hash,
-                confirmations: Object.fromEntries(
-                  Object.entries(inputs).map(([k, v]) => [k, v.checked]),
-                ),
-                evidence_note: note.value,
-              });
-            };
-            review.append(form);
-            card.append(review);
           }
           container.append(card);
         }
@@ -1428,10 +1317,15 @@
             : "Find roles that fit your experience and location.",
         );
         text("match-count", r ? r.jobs.length : "—");
-        text("qualified-count", r ? r.new_pursue : "—");
+        text(
+          "new-count",
+          r ? (r.new_matches ?? r.counts?.["New match"] ?? 0) : "—",
+        );
         text(
           "goal-label",
-          "Target " + (r?.target_new_pursue || s.target) + " per session",
+          "Target " +
+            (r?.target || r?.target_new_pursue || s.target) +
+            " per session",
         );
         text("scheduler-state", s.enabled ? "On" : "Off");
         text(
@@ -1479,8 +1373,10 @@
             new Date(run.created).toLocaleString(),
             run.state,
             run.phase,
-            run.counters?.new_pursue ?? "—",
-            run.counters?.packets?.drafts ?? "—",
+            run.counters?.counts ? run.counters.counts["New match"] || 0 : "—",
+            run.counters?.counts
+              ? Object.values(run.counters.counts).reduce((a, b) => a + b, 0)
+              : "—",
           ])
             row.append(element("td", value));
           $("runs").append(row);

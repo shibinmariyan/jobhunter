@@ -311,7 +311,7 @@ def requisition_keys(job):
     return []
 
 
-def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups=MAX_LOOKUPS, commit_guard=None, target_new_pursue=TARGET_NEW_PURSUE):
+def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups=MAX_LOOKUPS, commit_guard=None, target_new_pursue=TARGET_NEW_PURSUE, discovery_only=False):
     if not isinstance(target_new_pursue, int) or not 1 <= target_new_pursue <= 50:
         raise ValueError("Choose a target from 1 to 50 jobs")
     started = time.monotonic()
@@ -403,8 +403,8 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
             if existing:
                 return existing
         profile_hash, evidence_hash = stable_hash(config), evidence_version(db)
-        reviews = {review_key(record): record for record in all_records(db, cipher, "job-review")}
-        legacy = latest(db, cipher, "career-tracker") or {"jobs": []}
+        reviews = {} if discovery_only else {review_key(record): record for record in all_records(db, cipher, "job-review")}
+        legacy = {} if discovery_only else (latest(db, cipher, "career-tracker") or {"jobs": []})
         prior = all_records(db, cipher, "live-search")
         known = {identity for run in prior for job in run["jobs"]
                  for identity in job.get("identities", [job["id"]])}
@@ -420,11 +420,13 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
         prior_pursue_requisitions = {key for run in prior for job in run["jobs"]
                                      if job.get("assessment", {}).get("decision") == "PURSUE"
                                      for key in requisition_keys(job)}
-        manual_history = {e["url"]: e["status"] for e in all_records(db, cipher, "job-status")}
-        old_events = [json.loads(cipher.decrypt(blob)) for blob, in db.execute("SELECT payload FROM event")]
-        manual_history.update({row[2]: row[3] for row in old_events if row[2] not in manual_history})
+        manual_history = {}
+        if not discovery_only:
+            manual_history = {e["url"]: e["status"] for e in all_records(db, cipher, "job-status")}
+            old_events = [json.loads(cipher.decrypt(blob)) for blob, in db.execute("SELECT payload FROM event")]
+            manual_history.update({row[2]: row[3] for row in old_events if row[2] not in manual_history})
         for job in matches:
-            status = history_status(legacy, manual_history, job)
+            status = None if discovery_only else history_status(legacy, manual_history, job)
             if status:
                 job["group"], job["status"] = "History", status
             elif (any(identity in known for identity in job["identities"])
@@ -435,8 +437,14 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
                 job["group"], job["status"] = "New match", "Review"
             job["matched_skills"] = [skill for skill in config["skills"] if contains(job["description"], skill)]
             job["freshness"] = freshness(job["posted"])
-            review = reviews.get((job["snapshot_hash"], profile_hash, evidence_hash))
+            review = None if discovery_only else reviews.get((job["snapshot_hash"], profile_hash, evidence_hash))
             job["assessment"] = assess(job, config, checked_at, review)
+            if discovery_only:
+                job.pop("status")
+                job["assessment"].pop("decision")
+                job["assessment"].pop("candidate_review")
+                job.pop("description")
+                continue
             decision = job["assessment"]["decision"]
             if decision == "PURSUE":
                 prior_qualified = (any(identity in prior_pursue_ids for identity in job["identities"])
@@ -448,17 +456,24 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
             job.pop("description")
         freshness_order = {"Last 7 days": 0, "Last 30 days": 1, "Unknown": 2, "Older than 30 days": 3}
         matches.sort(key=lambda job: freshness_order[job["freshness"]])
-        new_pursue = sum(job["queue_group"] == "New Pursue" for job in matches)
-        reserve_pursue = sum(job["queue_group"] == "Reserve" for job in matches)
+        new_pursue = sum(job.get("queue_group") == "New Pursue" for job in matches)
+        reserve_pursue = sum(job.get("queue_group") == "Reserve" for job in matches)
         report = {"id": run_id or str(uuid.uuid4()), "created": now(), "coverage": coverage,
                   "duration_seconds": round(time.monotonic() - started, 3),
                   "profile_hash": profile_hash, "evidence_version": evidence_hash,
                   "jobs": matches, "region": config.get("region", {}),
                   "counts": dict(Counter(j["group"] for j in matches)),
-                  "assessment_counts": dict(Counter(j["assessment"]["decision"] for j in matches)),
                   "budget": {"limit": budget.limit, "used": budget.used, "exhausted": budget.exhausted},
-                  "target_new_pursue": target_new_pursue, "new_pursue": new_pursue, "reserve_pursue": reserve_pursue,
-                  "gap": max(0, target_new_pursue - new_pursue)}
+                  }
+        if discovery_only:
+            report["discovery_only"] = True
+            report["target"] = target_new_pursue
+            report["new_matches"] = report["counts"].get("New match", 0)
+            report["gap"] = max(0, target_new_pursue - report["new_matches"])
+        else:
+            report.update(assessment_counts=dict(Counter(j["assessment"]["decision"] for j in matches)),
+                          target_new_pursue=target_new_pursue, new_pursue=new_pursue,
+                          reserve_pursue=reserve_pursue, gap=max(0, target_new_pursue - new_pursue))
         save_record(db, cipher, "live-search", report)
     return report
 
@@ -466,7 +481,8 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
 def dashboard(report, path):
     safe = lambda value: escape(str(value), quote=True)
     sections = []
-    for group in ("New match", "Previously seen", "History"):
+    discovery = report.get("discovery_only", False)
+    for group in (("New match", "Previously seen") if discovery else ("New match", "Previously seen", "History")):
         rows = []
         for job in report["jobs"]:
             if job["group"] != group:
@@ -475,7 +491,12 @@ def dashboard(report, path):
             assessment = job.get("assessment") or {}
             verification = assessment.get("verification") or {}
             review = ""
-            if assessment:
+            if assessment and discovery:
+                questions = assessment.get("resolving_questions", [])
+                review = f'<p>Opening: {safe(verification.get("opening", "UNKNOWN"))}</p>'
+                if questions:
+                    review += "<ul>" + "".join(f"<li>{safe(question)}</li>" for question in questions) + "</ul>"
+            elif assessment:
                 review = (f'<p><strong>{safe(job.get("queue_group") or assessment["decision"])}</strong> · Opening: {safe(verification["opening"])}'
                           f' · {safe(verification["basis"])}</p>'
                           f'<p>{safe("; ".join(assessment["reasons"]))}</p>')
@@ -486,7 +507,7 @@ def dashboard(report, path):
                     review += (f'<details><summary>Local review identifiers</summary><p>Run ID: <code>{safe(report["id"])}</code></p>'
                                f'<p>Job ID: <code>{safe(job["id"])}</code></p>'
                                f'<p>Snapshot hash: <code>{safe(job["snapshot_hash"])}</code></p></details>')
-            packet = (report.get("worker_packets") or {}).get(job["id"]) or {}
+            packet = {} if discovery else (report.get("worker_packets") or {}).get(job["id"]) or {}
             packet_links = ""
             packet_id = packet.get("packet_id", "")
             if packet.get("status") == "DRAFT" and isinstance(packet_id, str) and re.fullmatch(r"[a-f0-9]{64}", packet_id):
@@ -497,7 +518,7 @@ def dashboard(report, path):
             elif packet.get("status") == "BLOCKED":
                 packet_links = "<p>Draft packet blocked; review required.</p>"
             rows.append(f'<article><h3>{safe(job["title"])}</h3><p>{safe(job["employer"])} · {safe(job["location"])}</p>'
-                        f'<p>Keywords in description: {safe(skills)}</p><p>Pay: {safe(job["salary"])} · Posted: {safe(job["posted"])} · {safe(job.get("freshness", "Unknown"))} · {safe(job["status"])}</p>'
+                        f'<p>Keywords in description: {safe(skills)}</p><p>Pay: {safe(job["salary"])} · Posted: {safe(job["posted"])} · {safe(job.get("freshness", "Unknown"))}</p>'
                         f'<p>Source: {safe(job.get("source", ""))} · Eligibility: {safe(job.get("eligibility") or "Review listing")}</p>'
                         + review + packet_links +
                         f'<a href="{safe(job.get("apply_url") or job["url"])}" rel="noopener noreferrer">Open listing ↗</a>'
@@ -507,7 +528,9 @@ def dashboard(report, path):
                        for c in report["coverage"])
     budget = report.get("budget")
     summary = ""
-    if budget:
+    if budget and discovery:
+        summary = (f'<p>{report["new_matches"]} new matches · Target {report["target"]} · Used {budget["used"]} of {budget["limit"]} external lookups</p>')
+    elif budget:
         summary = (f'<p>{report["new_pursue"]} of {report["target_new_pursue"]} qualified new jobs · Gap {report["gap"]}</p>'
                    f'<p>{report.get("reserve_pursue", 0)} reverified reserves · Used {budget["used"]} of {budget["limit"]} external lookups</p>')
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">

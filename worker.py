@@ -105,7 +105,7 @@ def _config(db, cipher):
     registry = require_resume(db, cipher)
     saved = latest(db, cipher, "search-profile")
     if saved is None:
-        raise ValueError("Configure a search profile before preparing")
+        raise ValueError("Configure a search profile before searching")
     config = saved["config"]
     extra = registry.get("profile_preferences", {}).get("excluded_employers", [])
     config["excluded_employers"] = list(dict.fromkeys(config.get("excluded_employers", []) + extra))
@@ -127,14 +127,14 @@ def _guard(db, run_id, owner):
     lease = db.execute("SELECT owner,expires_at FROM worker_lease WHERE slot=1 AND run_id=?",
                        (run_id,)).fetchone()
     if lease is None or lease[0] != owner or lease[1] <= time.time():
-        raise LeaseLost("Prepare worker lease expired")
+        raise LeaseLost("Worker lease expired")
 
 
 def _start(db, cipher, timezone_name, scheduled_date, run_id, supplementary, dry_run,
-           schedule_slot=None, target=10):
+           schedule_slot=None, target=10, discovery_only=False):
     if run_id and (supplementary or dry_run or scheduled_date or schedule_slot):
         raise ValueError("Resume accepts only a run ID")
-    mode = "dry-run" if dry_run else "prepare"
+    mode = "dry-run" if dry_run else ("discovery" if discovery_only else "prepare")
     new_id = str(uuid.uuid4())
     if run_id:
         run_id = str(uuid.UUID(run_id))
@@ -147,9 +147,11 @@ def _start(db, cipher, timezone_name, scheduled_date, run_id, supplementary, dry
     with db:
         db.execute("BEGIN IMMEDIATE")
         if run_id:
-            existing = db.execute("SELECT id,state FROM worker_run WHERE id=?", (run_id,)).fetchone()
+            existing = db.execute("SELECT id,state,mode FROM worker_run WHERE id=?", (run_id,)).fetchone()
             if existing is None:
                 raise ValueError("Unknown worker run")
+            if discovery_only and existing[2] != "discovery":
+                raise ValueError("Choose a discovery run to resume.")
         else:
             existing = db.execute("SELECT id,state FROM worker_run WHERE schedule_key=?",
                                   (schedule_key,)).fetchone()
@@ -250,6 +252,9 @@ def _finish(db, run_id, owner, state, error=None):
 
 def _summary(report):
     coverage = Counter(item["status"] for item in report.get("coverage", []))
+    if report.get("discovery_only"):
+        return {"counts": report["counts"], "coverage": dict(coverage), "budget": report["budget"],
+                "new_matches": report["new_matches"], "target": report["target"], "gap": report["gap"]}
     return {"counts": report.get("counts", {}),
             "assessment_counts": report.get("assessment_counts", {}),
             "coverage": dict(coverage), "budget": report.get("budget", {}),
@@ -342,13 +347,14 @@ def _existing_report(db, cipher, run_id):
 
 
 def run_prepare(db, cipher, root, *, timezone_name="UTC", scheduled_date=None,
-                run_id=None, supplementary=False, dry_run=False, schedule_slot=None, target=10):
+                run_id=None, supplementary=False, dry_run=False, schedule_slot=None, target=10,
+                discovery_only=False):
     """Execute or resume a prepare slot. No network requests are made in dry-run."""
     if not isinstance(target, int) or not 1 <= target <= 50:
         raise ValueError("Choose a target from 1 to 50 jobs")
     initialize(db)
     record, owner = _start(db, cipher, timezone_name, scheduled_date, run_id,
-                           supplementary, dry_run, schedule_slot, target)
+                           supplementary, dry_run, schedule_slot, target, discovery_only)
     run_id = record["run_id"]
     if owner:
         try:
@@ -362,19 +368,23 @@ def run_prepare(db, cipher, root, *, timezone_name="UTC", scheduled_date=None,
                                  "external_lookups": 0})
                     record = _finish(db, run_id, owner, "dry-run")
                 else:
+                    discovery = record["mode"] == "discovery"
                     report = _existing_report(db, cipher, run_id)
                     if report is None:
                         report = live_search.search(
                             db, cipher, config, run_id=run_id,
                             commit_guard=lambda connection: _guard(connection, run_id, owner),
-                            **({"target_new_pursue": target} if target != 10 else {}))
+                            **({"target_new_pursue": target} if target != 10 else {}),
+                            **({"discovery_only": True} if discovery else {}))
                     counters = _summary(report)
-                    _checkpoint(db, run_id, owner, "packets", counters)
-                    packets = _prepare_packets(db, cipher, root, report, owner, counters)
+                    if not discovery:
+                        _checkpoint(db, run_id, owner, "packets", counters)
+                        packets = _prepare_packets(db, cipher, root, report, owner, counters)
+                        report = {**report, "worker_packets": packets}
                     _checkpoint(db, run_id, owner, "dashboard", counters)
-                    _publish_dashboard(db, root, {**report, "worker_packets": packets}, owner)
+                    _publish_dashboard(db, root, report, owner)
                     _checkpoint(db, run_id, owner, "done", counters)
-                    partial = (counters["packets"]["blocked"] > 0 or
+                    partial = (counters.get("packets", {}).get("blocked", 0) > 0 or
                                any(category not in {"Checked", "Excluded"} for category in counters["coverage"]))
                     record = _finish(db, run_id, owner, "partial" if partial else "complete")
         except LeaseLost:
@@ -384,7 +394,7 @@ def run_prepare(db, cipher, root, *, timezone_name="UTC", scheduled_date=None,
             # A later resume can reuse a committed discovery report. Operational
             # detail remains private rather than logging untrusted exception text.
             try:
-                record = _finish(db, run_id, owner, "failed", "prepare_failed")
+                record = _finish(db, run_id, owner, "failed", "discovery_failed" if record["mode"] == "discovery" else "prepare_failed")
             except LeaseLost:
                 record = {"run_id": run_id, "state": "interrupted",
                           "exit_code": 20, "error": "lease_lost"}
@@ -392,6 +402,11 @@ def run_prepare(db, cipher, root, *, timezone_name="UTC", scheduled_date=None,
         report_path = _report_path(root, run_id)
         record["report"] = str(report_path) if report_path.is_file() else None
     return record
+
+
+def run_search(db, cipher, root, **kwargs):
+    """Run or resume discovery without preparing application documents."""
+    return run_prepare(db, cipher, root, discovery_only=True, **kwargs)
 
 
 def _verify_db(path, cipher):

@@ -22,12 +22,10 @@ from career_import import latest
 from job_hunter import DEFAULT_RESUME_DIR, open_archive
 from resume_location import resume_location
 from resume_registry import import_collection, require_resume
-from sources import canonical, now
 
 DEFAULT_SCHEDULE = {"enabled": False, "frequency": "daily", "hour": 9, "minute": 0,
                     "weekday": 1, "timezone": "UTC", "target": 10}
-STATUSES = ("shortlisted", "submitted", "interviewing", "rejected", "offer",
-            "withdrawn", "skipped", "closed")
+
 
 
 def schedule_config(data):
@@ -94,12 +92,7 @@ class Dashboard:
             schedule = latest(db, cipher, "dashboard-schedule") or DEFAULT_SCHEDULE
             preferences = latest(db, cipher, "candidate-preferences") or candidate_preferences.defaults(
                 registry, profile["config"] if profile else None)
-            statuses = {event["url"]: event["status"] for event in live_search.all_records(db, cipher, "job-status")}
             report = latest(db, cipher, "live-search")
-            if report:
-                for job in report["jobs"]:
-                    if job["url"] in statuses:
-                        job["status"] = statuses[job["url"]]
             return {"resumes": [{"filename": entry["filename"]} for entry in (registry or {}).get("sources", [])],
                     "folder_files": sorted(p.name for p in self.resume_dir.glob("*")
                                            if p.is_file() and p.suffix.lower() in {".pdf", ".docx"}),
@@ -186,7 +179,8 @@ class Dashboard:
             worker._config(db, cipher)
             schedule = schedule_config(latest(db, cipher, "dashboard-schedule") or DEFAULT_SCHEDULE)
             worker.initialize(db)
-            if slot and db.execute("SELECT 1 FROM worker_run WHERE schedule_key=?", ("prepare:" + slot,)).fetchone():
+            if slot and db.execute("SELECT 1 FROM worker_run WHERE schedule_key IN (?,?)",
+                                   ("discovery:" + slot, "prepare:" + slot)).fetchone():
                 return False
         self.running = True
         self.message = "Searching configured job sources…"
@@ -196,7 +190,7 @@ class Dashboard:
     def execute(self, schedule, slot):
         try:
             with self.archive() as (root, db, cipher, _key):
-                result = worker.run_prepare(db, cipher, root, timezone_name=schedule["timezone"],
+                result = worker.run_search(db, cipher, root, timezone_name=schedule["timezone"],
                                             supplementary=slot is None, schedule_slot=slot, target=schedule["target"])
             self.message = "Search session " + result["state"] + "."
         except Exception:
@@ -220,23 +214,8 @@ class Dashboard:
         with self.lock:
             if path == "/api/run":
                 return "Search started." if self.launch() else "A search is already running."
-            if path == "/api/status":
-                if data["status"] not in STATUSES:
-                    raise ValueError("Choose a valid application status.")
-                with self.archive() as (_, db, cipher, _key):
-                    with db:
-                        live_search.save_record(db, cipher, "job-status", {"id": str(uuid.uuid4()),
-                            "url": canonical(data["url"]), "status": data["status"], "created": now()})
-                return "Application status saved."
             if self.running:
                 raise ValueError("Wait for the active search to finish before editing settings.")
-            if path == "/api/review":
-                with self.archive() as (_, db, cipher, _key):
-                    live_search.confirm_review(db, cipher, data["run_id"], data["job_id"],
-                                               snapshot_hash=data["snapshot_hash"],
-                                               confirmations=data["confirmations"],
-                                               evidence_note=data["evidence_note"])
-                return "Job review saved. The next search will reverify the opening."
             if path == "/api/resumes":
                 return self.import_resumes(data.get("files", []))
             if path == "/api/profile":

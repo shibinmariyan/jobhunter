@@ -1,6 +1,6 @@
 # Advanced command-line reference
 
-The remaining sections document optional CLI equivalents, development and recovery workflows. Dashboard users can complete routine résumé imports, search configuration, job review, status tracking and scheduling in the browser.
+The remaining sections document optional CLI equivalents, development and recovery workflows. Dashboard users can complete routine résumé imports, search configuration, job discovery and scheduling in the browser.
 
 ## Use your résumé location
 
@@ -51,87 +51,39 @@ Supported board formats:
 
 Optional remote feeds can be selected with `--source remoteok --source wwr --source himalayas --include-remote`. When a regional profile is present, remote matches are opt-in and screened against available eligibility information. Broad regional and timezone restrictions may require manual review. Every search is bounded, and capped paginated results are marked as partial.
 
-Open the HTML report path printed by the search command in your browser. The discovery run has a shared budget of 80 external HTTP lookups, including provider pagination and detail requests. A feed result does not establish an employer-confirmed opening. Unresolved employer identity, essential technical requirements, practical fit and work authorization are marked HOLD; historical jobs are excluded from the qualified queue. The report shows new matches, previously seen listings, application history and the result of each board check. Role and location filters use case-insensitive substring matching. Skill matches are keywords found in posting descriptions. Check the listing for eligibility, role requirements, compensation and location restrictions before applying.
+Open the HTML report path printed by the search command in your browser. The discovery run has a shared budget of 80 external HTTP lookups, including provider pagination and detail requests. A feed result does not establish an employer-confirmed opening. The report shows new matches, previously seen listings, details to check and the result of each board check. Role and location filters use case-insensitive substring matching. Skill matches are keywords found in posting descriptions. Check the listing for eligibility, role requirements, compensation and location restrictions before applying.
 
-Job Hunter searches configured employer boards and optional public feeds on demand. Adzuna requires API credentials. Providers receive normal network request information, and Adzuna receives the search terms described above. Résumés stay local. A failed source is reported in the coverage section. Job Hunter does not automatically submit applications.
-
-## Track applications
-
-```sh
-python job_hunter.py mark --url https://example.org/job/123 --status submitted
-python job_hunter.py history
-```
-
-Supported statuses include shortlisted, submitted, interviewing, rejected, offer, withdrawn, skipped and closed. History is private.
+Job Hunter searches configured employer boards and optional public feeds on demand. Adzuna requires API credentials. Providers receive normal network request information, and Adzuna receives the search terms described above. Résumés stay local. A failed source is reported in the coverage section. Candidates apply directly on the original listing website.
 
 ## Update or import multiple résumés
 
-Open **My résumés** and upload the new PDF or DOCX files. To use the local folder, add or update the files in `resume/` and select **Import from resume/ folder**. Review the extracted location in **Configuration**. The active collection reflects the files in that folder, and previous archive versions are retained.
+Open **Profile** and upload the new PDF or DOCX files. To use the local folder, add or update the files in `resume/` and select **Import from resume/ folder**. Review the extracted location in **Profile**. The active collection reflects the files in that folder, and previous archive versions are retained.
 
 Advanced users can submit optional source-linked evidence mappings through the `import-resumes` command. Existing users can import compatible Markdown tracker and evidence-bank exports with `import-career`. Run the commands with `--help` for details.
-
-## Confirm a job review
-
-View the private search report including job IDs, snapshot hashes and assessment reasons:
-
-```sh
-python job_hunter.py search-report
-```
-
-When you have independently reviewed the employer identity, essential qualifications, practical terms, work authorization and any risk signals for a current employer ATS listing, record your explicit confirmation. Use the exact run ID, job ID and snapshot hash returned by the preceding command. Use evidence IDs from your imported registry or a private text file containing your own review evidence.
-
-```sh
-python job_hunter.py confirm-review --run-id RUN_ID --job-id JOB_ID --snapshot-hash SNAPSHOT_HASH --confirm-employer-identity --confirm-technical-fit --confirm-practical-fit --confirm-work-authorization --confirm-risk-reviewed --evidence-note-file /path/to/private/review.txt
-```
-
-A later search reuses a confirmation only if the current verified listing, search profile and evidence version still match. Feed-only listings require official opening verification. The dashboard reports the actual number of new qualified jobs, its gap from ten, and the HOLD reasons.
-
-## Generate a private application draft
-
-Install LibreOffice Writer (the `soffice` executable) and Poppler (`pdftotext`). Import your résumé collection and configure your search first. Pick a job URL from the latest search result.
-
-```sh
-python job_hunter.py prepare --url https://example.org/job/123 --variant engineering
-```
-
-Available templates are engineering, architecture and applied-ai. If your registry has several résumé versions, map variants during import or select one using `--source "My Resume.docx"`. Drafts use exact source text and source-linked evidence; the DOCX, PDF and private review file are validated, encrypted in the archive and materialized in the private packet directory. Review the layout, work authorization, compensation, availability and screening answers yourself.
 
 ## Local worker and scheduling
 
 The worker uses a durable SQLite lease and a unique daily run slot. Choose an IANA timezone relevant to your own schedule. First test the profile and worker without making network requests:
 
 ```sh
-python job_hunter.py run --mode prepare --timezone America/Toronto --dry-run
+python job_hunter.py run --mode discovery --timezone America/Toronto --dry-run
 python job_hunter.py status
 ```
 
-For an on-demand discovery and preparation run:
+For an on-demand discovery run:
 
 ```sh
-python job_hunter.py run --mode prepare --timezone America/Toronto
+python job_hunter.py run --mode discovery --timezone America/Toronto
 python job_hunter.py resume --run-id RUN_ID
 ```
 
-Use `--supplementary` for another run on the same date. The worker prioritizes newly qualified PURSUE jobs, then reverified reserves, and prepares up to ten draft packets. Run status includes phase, counters and sanitized checkpoint events. Exit codes are 0 (complete), 10 (busy), 20 (partial or interrupted), and 30 (failed). The dashboard provides a recurring local scheduler with configurable time, frequency and target. Keep the server running for this scheduler. Advanced users can separately configure an OS scheduler after verifying dry runs.
+Use `--supplementary` for another run on the same date. The worker records new matches, previously seen openings and source coverage. Run status includes phase, counters and sanitized checkpoint events. Exit codes are 0 (complete), 10 (busy), 20 (partial or interrupted), and 30 (failed). The dashboard provides a recurring local scheduler with configurable time, frequency and target. Keep the server running for this scheduler. Advanced users can separately configure an OS scheduler after verifying dry runs.
 
 An illustrative Linux cron entry for a 09:00 daily run on a host configured to the candidate's timezone is below. Replace both absolute paths and choose the timezone explicitly. Keep the local archive and logs private.
 
 ```cron
-0 9 * * * /absolute/path/.venv/bin/python /absolute/path/job_hunter.py run --mode prepare --timezone America/Toronto
+0 9 * * * /absolute/path/.venv/bin/python /absolute/path/job_hunter.py run --mode discovery --timezone America/Toronto
 ```
-
-## Offline form review
-
-The optional local preview supports candidate-entered JSON fields and the exact validated résumé attachment. The review never makes provider requests. After checking the returned field mapping, use the review ID and hash to record an explicit local approval.
-
-```sh
-python job_hunter.py form-preview --packet-id PACKET_ID --fields /path/to/private/fields.json --attach-resume
-python job_hunter.py form-approve --review-id REVIEW_ID --review-hash REVIEW_HASH
-python job_hunter.py form-status --approval-id APPROVAL_ID
-python job_hunter.py form-revoke --approval-id APPROVAL_ID
-```
-
-The approval expires after 30 minutes and becomes stale when the associated packet or its source versions change. It applies to offline review only. Live ATS form assistance requires a separately verified provider-specific integration. Applicants complete and submit forms themselves.
 
 ## Archive inspection and recovery
 
@@ -144,7 +96,7 @@ python job_hunter.py verify-backup --path /path/to/private/archive.backup
 python job_hunter.py restore-backup --path /path/to/private/archive.backup --out /new/private/archive.sqlite
 ```
 
-The backup is an encrypted, verified SQLite snapshot. Preserve the key securely and separately. Restore creates a new database file and refuses to overwrite an existing one; use the same archive key for the restored file. Encrypted packet artifacts are included in the archive. Keep any materialized packet copies and other private files separately as required. Metrics include measured lookup counts, search duration and outcome counts for completed discovery reports.
+The backup is an encrypted, verified SQLite snapshot. Preserve the key securely and separately. Restore creates a new database file and refuses to overwrite an existing one; use the same archive key for the restored file. Historical encrypted records are preserved in backups. Metrics include measured lookup counts, search duration and outcome counts for completed discovery reports.
 
 ## Local data
 
@@ -152,12 +104,11 @@ The default archive is `~/.local/share/job-hunter/archive.sqlite` with its encry
 
 ## Development
 
-Python dependencies are listed in `requirements.txt`. The optional offline demo also requires LibreOffice Writer and Poppler, plus timezone data. It uses fictional jobs and a fictional résumé.
+Python dependencies are listed in `requirements.txt`. The complete regression suite includes legacy document rendering checks requiring LibreOffice Writer and Poppler.
 
 ```sh
 python -m unittest -v test_live_search
 python -m unittest -v
-python job_hunter.py demo
 ```
 
-The search tests use synthetic provider responses. The full suite includes document rendering checks. The demo dashboard is generated at `demo/index.html`. The interactive dashboard runs with `python job_hunter.py dashboard`.
+The search tests use synthetic provider responses. The full suite includes document rendering checks. The interactive dashboard runs with `python job_hunter.py dashboard`.
