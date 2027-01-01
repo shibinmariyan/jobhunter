@@ -131,7 +131,7 @@ def _guard(db, run_id, owner):
 
 
 def _start(db, cipher, timezone_name, scheduled_date, run_id, supplementary, dry_run,
-           schedule_slot=None, target=10, discovery_only=False):
+           schedule_slot=None, target=10, discovery_only=False, seen_attempt=None):
     if run_id and (supplementary or dry_run or scheduled_date or schedule_slot):
         raise ValueError("Resume accepts only a run ID")
     mode = "dry-run" if dry_run else ("discovery" if discovery_only else "prepare")
@@ -153,7 +153,7 @@ def _start(db, cipher, timezone_name, scheduled_date, run_id, supplementary, dry
             if discovery_only and existing[2] != "discovery":
                 raise ValueError("Choose a discovery run to resume.")
         else:
-            existing = db.execute("SELECT id,state FROM worker_run WHERE schedule_key=?",
+            existing = db.execute("SELECT id,state,attempt FROM worker_run WHERE schedule_key=?",
                                   (schedule_key,)).fetchone()
         if existing and existing[1] in {"complete", "partial", "dry-run"}:
             return _record(db, existing[0]), None
@@ -169,15 +169,22 @@ def _start(db, cipher, timezone_name, scheduled_date, run_id, supplementary, dry
             _event(db, lease[0], "lease_expired")
             db.execute("DELETE FROM worker_lease WHERE slot=1")
 
-        if existing:
-            require_resume(db, cipher)
-            run_id = existing[0]
-        else:
-            run_id = new_id
+        if seen_attempt is not None and existing and existing[2] != seen_attempt:
+            # Another process tried this search after the caller decided to.
+            return _record(db, existing[0]), None
+        # A scheduled retry follows the current settings; resuming by run ID keeps the original ones.
+        if not existing or schedule_slot:
             config = _config(db, cipher)
             if target != 10:
                 config["_session_target"] = target
             snapshot = cipher.encrypt(json.dumps(config).encode())
+        if existing:
+            require_resume(db, cipher)
+            run_id = existing[0]
+            if schedule_slot:
+                db.execute("UPDATE worker_run SET config=? WHERE id=?", (snapshot, run_id))
+        else:
+            run_id = new_id
             stamp = now()
             db.execute("""INSERT INTO worker_run(id,schedule_key,scheduled_date,timezone,mode,state,
                            phase,created,updated,config) VALUES(?,?,?,?,?,?,?,?,?,?)""",
@@ -246,6 +253,8 @@ def _finish(db, run_id, owner, state, error=None):
         db.execute("UPDATE worker_run SET state=?,updated=?,error=? WHERE id=?",
                    (state, now(), error, run_id))
         _event(db, run_id, state)
+        if error == "sources_unreachable":
+            _event(db, run_id, error)
         db.execute("DELETE FROM worker_lease WHERE slot=1 AND owner=?", (owner,))
     return _record(db, run_id)
 
@@ -348,13 +357,13 @@ def _existing_report(db, cipher, run_id):
 
 def run_prepare(db, cipher, root, *, timezone_name="UTC", scheduled_date=None,
                 run_id=None, supplementary=False, dry_run=False, schedule_slot=None, target=10,
-                discovery_only=False):
+                discovery_only=False, seen_attempt=None):
     """Execute or resume a prepare slot. No network requests are made in dry-run."""
     if not isinstance(target, int) or not 1 <= target <= 50:
         raise ValueError("Choose a target from 1 to 50 jobs")
     initialize(db)
     record, owner = _start(db, cipher, timezone_name, scheduled_date, run_id,
-                           supplementary, dry_run, schedule_slot, target, discovery_only)
+                           supplementary, dry_run, schedule_slot, target, discovery_only, seen_attempt)
     run_id = record["run_id"]
     if owner:
         try:

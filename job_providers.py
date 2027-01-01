@@ -14,6 +14,8 @@ from xml.etree import ElementTree
 ATS = ('greenhouse', 'lever', 'lever-eu', 'ashby', 'smartrecruiters', 'workable')
 FEEDS = ('remoteok', 'wwr', 'himalayas', 'adzuna')
 MAX_LOOKUPS = 80
+# Far above real listings; they bound the matching work an odd or hostile source can cause.
+MAX_TITLE, MAX_LOCATION = 500, 5000
 LABELS = {'remoteok': 'Remote OK', 'wwr': 'We Work Remotely', 'himalayas': 'Himalayas', 'adzuna': 'Adzuna'}
 
 
@@ -23,7 +25,7 @@ def title_matches(title, role):
     # Whole words only, or "SRE" is found in "Sales Representative".
     start = r'(?<!\w)' if re.match(r'\w', letters) else ''
     pattern = start + r'[\s\-‐‑–]*'.join(map(re.escape, letters)) + r's?(?!\w)'
-    return bool(letters and re.search(pattern, title, re.I))
+    return bool(letters and re.search(pattern, title[:MAX_TITLE], re.I))
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -362,12 +364,12 @@ def listing_rows(board, data):
         employment_type = {'fulltime': 'full_time', 'parttime': 'part_time', 'contract': 'contract',
                            'contractor': 'contract', 'internship': 'internship', 'intern': 'internship'}.get(employment)
         yield {'id': f"{provider}:{board.get('slug', '')}:{item.get('id') or item.get('shortcode') or item.get('guid') or url}",
-               'employer': employer, 'title': title, 'location': location or 'Unknown', 'url': url,
+               'employer': employer, 'title': title[:MAX_TITLE], 'location': str(location or 'Unknown')[:MAX_LOCATION], 'url': url,
                'description': description, 'salary': salary, 'posted': posted or 'Unknown',
                'source_type': 'employer ATS' if provider in ATS else 'job feed',
                'verified_open': provider in ATS and (provider != 'smartrecruiters' or bool(item.get('postingUrl'))),
                'requisition': item.get('requisition_id') or item.get('refNumber') or '',
-               'remote': bool(remote), 'eligibility': eligibility, 'source': LABELS.get(provider, provider),
+               'remote': bool(remote), 'eligibility': str(eligibility)[:MAX_LOCATION], 'source': LABELS.get(provider, provider),
                'source_url': safe_url(source_url), 'apply_url': safe_url(apply_url),
                **({'country_code': country_code} if country_code else {}),
                **({'work_type': work_type} if work_type else {}),

@@ -245,7 +245,11 @@ class DashboardTests(unittest.TestCase):
             # An identical copy does not displace the cited file, and a later change in text extraction does not block imports.
             (folder / "one_copy.docx").write_bytes((folder / "one.docx").read_bytes())
             with patch("resume_registry.extract", return_value=[{"location": "paragraph 1", "text": "Read differently"}]):
-                app.action("/api/resumes", {"files": []})
+                message = app.action("/api/resumes", {"files": []})
+            self.assertIn("2 imported evidence quote(s) no longer match", message)
+            self.assertEqual(registry()["claims"], [{**claim, "status": "needs_review"} for claim in before["claims"]])
+            # They are used again once the text matches.
+            self.assertNotIn("no longer match", app.action("/api/resumes", {"files": []}))
             self.assertEqual(registry()["claims"], before["claims"])
             # Evidence follows a renamed résumé.
             (folder / "one_copy.docx").unlink()
@@ -360,12 +364,21 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(app.state()["report"], report)
                 self.assertIn("last results are kept", app.message)
                 # It waits before trying again, and being offline for long does not use up the search.
-                set_run(app, updated=later.isoformat(), attempt=20)
-                self.assertFalse(app.start_due(later + timedelta(minutes=59)))
-            with patch("worker.live_search.search", side_effect=offline_search):
-                self.assertTrue(app.start_due(later + timedelta(minutes=61)))
+                for hours in range(1, 5):
+                    set_run(app, updated=later.isoformat())
+                    self.assertFalse(app.start_due(later + timedelta(seconds=59)))
+                    self.assertTrue(app.start_due(later + timedelta(hours=hours)))
+                    wait(app)
+                self.assertEqual(last(app), ("failed", "sources_unreachable", 5))
+                # An interruption afterwards is only the first attempt that counts.
+                set_run(app, state="running", error=None, attempt=6)
+            # A retry uses the settings saved since the first attempt.
+            app.action("/api/profile", {**app.state()["preferences"], "locations": ["Dubai"]})
+            with patch("worker.live_search.search", side_effect=offline_search) as search:
+                self.assertTrue(app.start_due(later + timedelta(hours=6)))
                 wait(app)
                 self.assertEqual(last(app)[0], "complete")
+                self.assertEqual(search.call_args.args[2]["locations"], ["Dubai"])
                 # A search whose process was killed resumes after a restart, up to the attempt limit.
                 later += timedelta(days=1)
                 self.assertTrue(app.start_due(later))
@@ -378,6 +391,11 @@ class DashboardTests(unittest.TestCase):
                 wait(app)
                 self.assertEqual(last(app), ("complete", None, 2))
                 self.assertFalse(app.start_due(later))
+                # Another process tried the search after this one decided to, so it does not try again.
+                set_run(app, state="failed")
+                calls = search.call_count
+                app.execute(app.state()["schedule"], later.strftime("cron:%Y-%m-%dT09:00"), 1)
+                self.assertEqual((last(app)[2], search.call_count), (2, calls))
 
     def test_schedule_validation(self):
         with self.assertRaises(ValueError):

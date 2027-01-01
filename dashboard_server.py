@@ -68,9 +68,9 @@ def due_slot(schedule, moment):
 
 
 def done_or_waiting(run, moment):
-    """Whether a scheduled search needs no further attempt now, from its (state, error, attempt, updated)."""
-    state, error, attempt, updated = run
-    if state in {"complete", "partial"} or (attempt >= MAX_ATTEMPTS and error != "sources_unreachable"):
+    """Whether a scheduled search needs no further attempt now, from its (state, attempt, updated, offline attempts)."""
+    state, attempt, updated, offline = run
+    if state in {"complete", "partial"} or attempt - offline >= MAX_ATTEMPTS:
         return True
     # Wait longer after each attempt: 1, 2, 4 minutes, up to an hour. Being offline never uses up the search.
     return moment < datetime.fromisoformat(updated) + timedelta(minutes=min(2 ** (attempt - 1), 60))
@@ -210,7 +210,9 @@ class Dashboard:
                 result = import_collection(db, key, staging, mapping, submit=True, kept=claims)
             for name in names:
                 os.replace(staging / name, self.resume_dir / name)
-        return f'Imported {result["files"]} résumé file(s). Review your current location and preferences in Profile.'
+        review = (f' {result["needs_review"]} imported evidence quote(s) no longer match the résumé text and will not be used.'
+                  if result["needs_review"] else "")
+        return f'Imported {result["files"]} résumé file(s). Review your current location and preferences in Profile.{review}'
 
     def save_profile(self, data):
         with self.archive() as (_, db, cipher, _key):
@@ -265,12 +267,14 @@ class Dashboard:
     def launch(self, slot=None, moment=None):
         if self.running:
             return False
+        run = None
         with self.archive() as (_, db, cipher, _key):
             worker.initialize(db)
             if slot:
                 if db.execute("SELECT 1 FROM worker_run WHERE schedule_key=?", ("prepare:" + slot,)).fetchone():
                     return False
-                run = db.execute("SELECT state,error,attempt,updated FROM worker_run WHERE schedule_key=?",
+                run = db.execute("SELECT state,attempt,updated,(SELECT count(*) FROM worker_event WHERE run_id=worker_run.id "
+                                 "AND event='sources_unreachable') FROM worker_run WHERE schedule_key=?",
                                  ("discovery:" + slot,)).fetchone()
                 if run and done_or_waiting(run, moment or datetime.now(timezone.utc)):
                     return False
@@ -282,14 +286,15 @@ class Dashboard:
             schedule = schedule_config(latest(db, cipher, "dashboard-schedule") or DEFAULT_SCHEDULE)
         self.running = True
         self.message = "Searching configured job sources…"
-        threading.Thread(target=self.execute, args=(schedule, slot), daemon=True).start()
+        threading.Thread(target=self.execute, args=(schedule, slot, run[1] if run else 0), daemon=True).start()
         return True
 
-    def execute(self, schedule, slot):
+    def execute(self, schedule, slot, seen_attempt):
         try:
             with self.archive() as (root, db, cipher, _key):
                 result = worker.run_search(db, cipher, root, timezone_name=schedule["timezone"],
-                                            supplementary=slot is None, schedule_slot=slot, target=schedule["target"])
+                                            supplementary=slot is None, schedule_slot=slot, target=schedule["target"],
+                                            seen_attempt=seen_attempt if slot else None)
             self.message = ("Could not reach any job source. Check your internet connection. Your last results are kept."
                             if result.get("error") == "sources_unreachable" else
                             "Search session " + result["state"] + ".")

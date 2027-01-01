@@ -116,6 +116,20 @@ class SearchTests(unittest.TestCase):
             {"id": "1", "name": "Engineer", "location": {"city": "Berlin", "country": "de"}}]}))
         self.assertEqual(row["country_code"], "de")
 
+    def test_long_listing_fields_are_bounded(self):
+        rows = list(listing_rows({"provider": "lever", "slug": "example", "employer": "Example"}, [
+            {"id": "1", "text": "s-" * 100_000, "hostedUrl": "https://example.org/1",
+             "categories": {"location": "," * 100_000}}]))
+        self.assertEqual((len(rows[0]["title"]), len(rows[0]["location"])), (500, 5000))
+        self.assertFalse(title_matches("x" * 500 + " Engineer", "Engineer"))
+        # Many real locations still fit.
+        places = ", ".join(f"City {i}, Germany" for i in range(200))
+        rows = list(listing_rows({"provider": "lever", "slug": "example", "employer": "Example"}, [
+            {"id": "1", "text": "Engineer", "hostedUrl": "https://example.org/1", "categories": {"location": places}}]))
+        self.assertEqual(rows[0]["location"], places)
+        with self.assertRaises(ValueError):
+            profile(["x" * 121], [], [], ["lever:sample:Sample"], [])
+
     def test_unreachable_sources_do_not_replace_results(self):
         config = profile(["Engineer"], [], [], ["lever:sample:Sample", "lever:other:Other"], [])
 
@@ -210,6 +224,8 @@ class SearchTests(unittest.TestCase):
         item = {"id": 1, "title": "Engineer", "location": {"name": "London"},
                 "absolute_url": "https://example.org/one", "content": "Python"}
         provider = lambda board: {"jobs": [item, {**item, "id": 2, "active": False}]}
+        with db:
+            save_record(db, cipher, "resume-registry", {"claims": [{"id": "E01", "status": "needs_review"}]})
         initial = search(db, cipher, config, provider)
         self.assertEqual(len(initial["jobs"]), 1)
         job = initial["jobs"][0]
@@ -218,6 +234,9 @@ class SearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             confirm_review(db, cipher, initial["id"], job["id"], snapshot_hash=job["snapshot_hash"],
                            confirmations={}, evidence_note="Candidate attestation")
+        with self.assertRaisesRegex(ValueError, "Unknown evidence"):
+            confirm_review(db, cipher, initial["id"], job["id"], snapshot_hash=job["snapshot_hash"],
+                           confirmations=dict.fromkeys(REVIEW_CHECKS, True), evidence_ids=["E01"])
         confirm_review(db, cipher, initial["id"], job["id"], snapshot_hash=job["snapshot_hash"],
                        confirmations=dict.fromkeys(REVIEW_CHECKS, True), evidence_note="Candidate attestation")
         qualified = search(db, cipher, config, provider)

@@ -72,6 +72,8 @@ def profile(roles, locations, skills, boards, exclusions, *, region=None, feeds=
                                              for values in (roles, locations, skills, exclusions))
     if not roles or not (boards or feeds) or len(boards) + len(feeds) > MAX_LOOKUPS:
         raise ValueError("Specify at least one role and one source")
+    if any(len(role) > 120 for role in roles):
+        raise ValueError("Job titles must be at most 120 characters")
     if any(feed not in FEEDS for feed in feeds) or len(set(feeds)) != len(feeds):
         raise ValueError("Invalid or duplicate feeds")
     region = region or {}
@@ -340,7 +342,7 @@ def confirm_review(db, cipher, run_id, job_id, *, snapshot_hash, confirmations,
             raise ValueError("Evidence changed; search again before reviewing")
         registry = latest(db, cipher, "resume-registry") or {}
         bank = latest(db, cipher, "career-bank") or {}
-        allowed_ids = {claim.get("id") for claim in registry.get("claims", [])}
+        allowed_ids = {claim.get("id") for claim in registry.get("claims", []) if claim.get("status") != "needs_review"}
         allowed_ids.update(claim.get("ID") for claim in bank.get("claims", []))
         if any(item not in allowed_ids for item in evidence_ids):
             raise ValueError("Unknown evidence ID")
