@@ -13,7 +13,8 @@ from urllib.error import HTTPError, URLError
 
 from career_import import latest, history_match
 from job_providers import (ATS, FEEDS, LABELS, MAX_LOOKUPS, BudgetExhausted, CredentialsRequired,
-                           LookupBudget, endpoint, fetch, listing_rows)
+                           LookupBudget, endpoint, fetch, listing_rows, title_matches)
+from resume_location import countries
 from xml.etree.ElementTree import ParseError
 from sources import canonical, digest, now
 
@@ -22,6 +23,7 @@ REVIEW_CHECKS = frozenset({"employer_identity", "technical_fit", "practical_fit"
                            "work_authorization", "risk_reviewed"})
 EVIDENCE_KINDS = ("resume", "resume-registry", "career-bank", "evidence",
                   "engineering", "architecture", "applied-ai")
+SPONSORSHIP = frozenset({"sponsorship_required", "sponsorship_preferred"})
 BOARD_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
 
 
@@ -118,6 +120,46 @@ def contains(text, term):
     return term.casefold() in text.casefold()
 
 
+def mentions(text, term):
+    """Match a whole term, so RDS is not found in "standards" or C in "C++"."""
+    return bool(re.search(r"(?<![\w+#])" + re.escape(term) + r"(?![\w+#])", text, re.I))
+
+
+def job_countries(job):
+    """Return {code: name} for countries the listing names outright; never guess from a city or state."""
+    found = {}
+    for part in re.split(r"[,;/|()•·]|\s[-–—]\s", job.get("location", "") + ";" + job.get("eligibility", "")):
+        part = re.sub(r"\b(?:remote|hybrid|on-?site|only|within|based in|in)\b", " ", part, flags=re.I)
+        part = " ".join(part.split()).strip(" .-–—:").casefold()
+        # Georgia may be the US state.
+        if part in countries() and part != "georgia":
+            name, code = countries()[part]
+            found[code] = name
+    return found
+
+
+def visa_questions(job, config):
+    """Ask about sponsorship only where the candidate needs it, by the listing's country."""
+    visas = {entry["country_code"]: entry for entry in config.get("visas", [])}
+    elsewhere = config.get("visa_option") in SPONSORSHIP
+    found = job_countries(job) if visas else {}
+    if not found:
+        needed = [entry["country"] for entry in visas.values() if entry["status"] in SPONSORSHIP]
+        if elsewhere:
+            return ["Does the employer offer the visa sponsorship specified in your profile?"]
+        if needed:
+            return [f"The listing does not name its country. If it is {' or '.join(needed)}, "
+                    "does the employer offer visa sponsorship?"]
+        return []
+    questions = []
+    for code, name in found.items():
+        entry = visas.get(code)
+        if entry["status"] in SPONSORSHIP if entry else elsewhere:
+            kind = f" ({entry['visa_type']})" if entry and entry["visa_type"] else ""
+            questions.append(f"Does the employer offer visa sponsorship for {name}{kind}?")
+    return questions
+
+
 def save_record(db, cipher, kind, payload):
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()
     db.execute("INSERT OR IGNORE INTO source VALUES(?,?,?,?,?)",
@@ -179,8 +221,7 @@ def assess(job, config, checked_at, review=None):
             questions.append("Does the employment type match your profile?")
         if config.get("expected_ctc") is not None:
             questions.append(f"Does compensation meet your annual CTC target of {config['expected_ctc']:,.2f} {config['currency']}?")
-        if config.get("visa_option") in {"sponsorship_required", "sponsorship_preferred"}:
-            questions.append("Does the employer offer the visa sponsorship specified in your profile?")
+        questions.extend(visa_questions(job, config))
     employer = {
         "identity": "Uncorroborated",
         "classification": "Unknown",
@@ -364,7 +405,7 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
             source["status"] = "Partial (" + ", ".join(data.get("_partial_reasons") or ["page limit"]) + ")"
         source["count"] = len(jobs)
         for job in jobs:
-            if not any(contains(job["title"], term) for term in config["roles"]):
+            if not any(title_matches(job["title"], term) for term in config["roles"]):
                 continue
             if job["employer"].casefold() in exclusions or not location_matches(job, config):
                 continue
@@ -435,7 +476,7 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
                 job["group"], job["status"] = "Previously seen", "Review"
             else:
                 job["group"], job["status"] = "New match", "Review"
-            job["matched_skills"] = [skill for skill in config["skills"] if contains(job["description"], skill)]
+            job["matched_skills"] = [skill for skill in config["skills"] if mentions(job["description"], skill)]
             job["freshness"] = freshness(job["posted"])
             review = None if discovery_only else reviews.get((job["snapshot_hash"], profile_hash, evidence_hash))
             job["assessment"] = assess(job, config, checked_at, review)

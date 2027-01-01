@@ -6,8 +6,8 @@ from urllib.error import HTTPError, URLError
 
 from cryptography.fernet import Fernet
 
-from live_search import (REVIEW_CHECKS, all_records, confirm_review, dashboard, profile,
-                         save_record, search)
+from live_search import (REVIEW_CHECKS, all_records, confirm_review, dashboard, mentions, profile,
+                         save_record, search, title_matches, visa_questions)
 from sources import connect
 
 
@@ -79,6 +79,35 @@ class SearchTests(unittest.TestCase):
         questions = result["jobs"][0]["assessment"]["resolving_questions"]
         self.assertTrue(any("1,800,000.00 INR" in question for question in questions))
         self.assertTrue(any("visa sponsorship" in question for question in questions))
+
+    def test_visa_questions_follow_the_listing_country(self):
+        def asked(location, option="unspecified", eligibility=""):
+            return visa_questions({"location": location, "eligibility": eligibility}, {"visa_option": option, "visas": [
+                {"country": "United States", "country_code": "us", "status": "sponsorship_required", "visa_type": "H-1B"},
+                {"country": "United Kingdom", "country_code": "gb", "status": "sponsorship_preferred", "visa_type": ""},
+                {"country": "India", "country_code": "in", "status": "authorized", "visa_type": ""}]})
+        us = ["Does the employer offer visa sponsorship for United States (H-1B)?"]
+        for location in ("Austin, Texas, United States", "Remote - US", "New York, NY, USA"):
+            self.assertEqual(asked(location), us, location)
+        self.assertEqual(asked("Remote", eligibility="USA Only"), us)
+        self.assertEqual(asked("London, UK"), ["Does the employer offer visa sponsorship for United Kingdom?"])
+        # Authorized there, whatever applies elsewhere.
+        self.assertEqual(asked("Pune, India", "sponsorship_required"), [])
+        self.assertEqual(asked("Berlin, Germany"), [])
+        self.assertEqual(asked("Berlin, Germany", "sponsorship_required"),
+                         ["Does the employer offer visa sponsorship for Germany?"])
+        # Neither a state code nor a state name is taken for a country.
+        for location in ("San Francisco, CA", "Atlanta, Georgia", "Newark, New Jersey", "Unknown"):
+            self.assertIn("does not name its country. If it is United States or United Kingdom", asked(location)[0])
+
+    def test_titles_and_skills_match_as_written_in_listings(self):
+        for title in ("Senior Full-Stack Engineer", "Fullstack Engineer", "Full Stack Engineer II"):
+            self.assertTrue(title_matches(title, "Full Stack Engineer"), title)
+        self.assertFalse(title_matches("Backend Engineer", "Full Stack Engineer"))
+        self.assertTrue(mentions("Runs on RDS, Node.js and C++.", "rds"))
+        self.assertTrue(mentions("Runs on RDS, Node.js and C++.", "C++"))
+        for text, skill in (("High standards", "RDS"), ("JavaScript", "Java"), ("C++", "C"), ("Good", "Go")):
+            self.assertFalse(mentions(text, skill), skill)
 
     def test_invalid_profile(self):
         with self.assertRaises(ValueError):

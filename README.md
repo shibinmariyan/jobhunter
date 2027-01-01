@@ -44,13 +44,13 @@ Job Hunter reads your résumé to identify your current city, state or province,
 | Work arrangement | Choose remote, hybrid or on-site work. |
 | Employment type | Choose the employment types that suit you, such as full-time or contract. |
 | Compensation | Optionally enter your current and expected annual cost to company (CTC) and currency. |
-| Visa preferences | Indicate your visa or relocation needs. |
+| Visa and work authorization | Add each country you are applying to, such as the United States or the United Kingdom, with your work authorization and visa type. **All other countries** covers the rest. |
 
 Click **Save profile** to save your preferences.
 
 ### 4. Configure the search
 
-Open **Configuration**. Enter the job titles you are targeting, one per line, and add relevant skills or excluded employers as needed.
+Open **Configuration**. Job Hunter suggests job titles and skills from your résumé. Review them and keep one per line, then add excluded employers as needed. Your past job titles may not be the ones you want next, and a search only finds jobs whose title contains one of them. After your first save, importing a résumé never changes these fields. Use **Suggest from résumé** to add anything missing.
 
 Under **Job sources**, choose at least one source to search.
 
@@ -80,7 +80,7 @@ You can set up recurring discovery sessions from **Configuration → Scheduled s
 
 The number of openings is your target for new matches, subject to the vacancies available from your selected sources. Use **Show all** on the Overview page to see matches beyond your session target.
 
-Scheduled searches require the Job Hunter server to remain running, with your computer awake and online. You can close the browser and reopen it whenever you want to review the results. **Search history** shows completed manual and scheduled sessions.
+Scheduled searches run while the Job Hunter server is running, with your computer awake and online. If Job Hunter was stopped or your computer was asleep at the scheduled time, the latest missed search runs once, a few seconds after Job Hunter is running again. Earlier missed searches are skipped, and so are times before you last saved your configuration. You can close the browser and reopen it whenever you want to review the results. **Search history** shows completed manual and scheduled sessions.
 
 ## Where Job Hunter searches
 
@@ -99,6 +99,7 @@ Additional integrations, including LinkedIn, Naukri, Indeed, Workday, Technopark
 Job Hunter runs on your computer. The dashboard is accessible through a local browser connection.
 
 - Imported résumé data, candidate preferences and job history are stored in an encrypted local archive.
+- Saved settings, schedules and completed results are loaded again when you restart Job Hunter. Importing a résumé does not change your saved profile or configuration, and a page opened before your latest save cannot overwrite it.
 - Uploaded résumé originals are also kept as regular files in the project's `resume/` folder. Protect access to this folder.
 - Job searches contact the external providers you select. Adzuna searches use your chosen role and the country and state from your current location.
 - Personal files in `resume/` and `docs/` are excluded from Git by default.
@@ -112,7 +113,7 @@ Job Hunter runs on your computer. The dashboard is accessible through a local br
 | The dashboard does not open | Keep the launcher running and visit [http://127.0.0.1:8765](http://127.0.0.1:8765). |
 | My PDF résumé will not import | Check that the file contains selectable text and Poppler's `pdftotext` is installed and on PATH, or use a DOCX résumé. |
 | There are few or no matches | Review your target job titles, location preferences and selected sources. Check source coverage for failed or incomplete searches. |
-| My scheduled search did not run | Check that the scheduler is enabled, the time zone is correct and Job Hunter was running at the scheduled time. |
+| My scheduled search did not run | Check that the scheduler is enabled, the time zone is correct and Job Hunter is running. A missed search runs once after you start Job Hunter again. |
 
 ## Further information
 

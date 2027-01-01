@@ -20,6 +20,12 @@ def countries():
     return names
 
 
+def country_options():
+    """Countries to choose from, by name, without reserved codes that issue no visas."""
+    return [{"code": code, "name": name} for name, code in sorted(set(countries().values()))
+            if code not in {"ac", "cp", "cq", "dg", "ea", "ic", "ta"}]
+
+
 def parse_header_line(line):
     for segment in re.split(r'\s*[|•·/]\s*|\s{2,}|\t', line):
         segment = LABEL.sub('', segment.strip())

@@ -17,6 +17,12 @@ MAX_LOOKUPS = 80
 LABELS = {'remoteok': 'Remote OK', 'wwr': 'We Work Remotely', 'himalayas': 'Himalayas', 'adzuna': 'Adzuna'}
 
 
+def title_matches(title, role):
+    """Match a role phrase however it is spaced: Full Stack, Full-Stack or Fullstack."""
+    title, role = (re.sub(r'[\s\-‐‑–]+', '', value).casefold() for value in (title, role))
+    return role in title
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -150,7 +156,7 @@ def fetch(board):
         # The detail response identifies the current vacancy and its public URL.
         # Treat unavailable detail results as incomplete coverage.
         if 'roles' in board:
-            candidates = [item for item in items if any(role.casefold() in item.get('name', '').casefold()
+            candidates = [item for item in items if any(title_matches(item.get('name', ''), role)
                                                         for role in board['roles'])]
             if len(candidates) > 40:
                 reasons.add('detail limit')

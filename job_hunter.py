@@ -151,6 +151,12 @@ def main():
             if "adzuna" in args.source and not (region.get("country_code") and region.get("state")):
                 cli.error("Adzuna requires a country code and state from your résumé or manual location fields.")
             with db:
+                db.execute("BEGIN IMMEDIATE")
+                saved = latest(db, cipher, "search-profile")
+                # Keep saved preferences this command has no option for.
+                config.update({key: saved["config"][key] for key in
+                               ("employment_types", "currency", "expected_ctc", "visa_option", "visas")
+                               if saved and key in saved["config"]})
                 live_search.save_record(db, cipher, "search-profile", {"id": str(uuid.uuid4()), "config": config})
             result = {"configured_boards": len(config["boards"]), "sources": config["feeds"], "region": region,
                       "location_source": location_source}

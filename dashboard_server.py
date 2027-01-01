@@ -6,10 +6,11 @@ import secrets
 import shutil
 import tempfile
 import threading
+import time
 import uuid
 import webbrowser
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,9 +22,11 @@ import live_search
 import worker
 from career_import import latest
 from job_hunter import DEFAULT_RESUME_DIR, open_archive
-from resume_location import resume_location
+from resume_location import country_options, resume_location
 from resume_registry import import_collection, require_resume
 from resume_sections import sections
+from resume_suggestions import suggest
+from sources import digest
 
 DEFAULT_SCHEDULE = {"enabled": False, "frequency": "daily", "hour": 9, "minute": 0,
                     "weekday": 1, "timezone": "UTC", "target": 10}
@@ -63,6 +66,52 @@ def due_slot(schedule, moment):
     return "cron:" + moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M")
 
 
+def latest_slot(schedule, since, moment):
+    """Return the newest slot between two times, so a search missed while stopped or asleep can still run."""
+    since, moment = (value.replace(second=0, microsecond=0) for value in (since, moment))
+    while schedule["enabled"] and moment >= since:
+        slot = due_slot(schedule, moment)
+        if slot:
+            return slot
+        # Step to the scheduled minute, then by the hour. Timezone changes can move the minute again.
+        aligned = moment.astimezone(ZoneInfo(schedule["timezone"])).minute == schedule["minute"]
+        moment -= timedelta(hours=1) if aligned else timedelta(minutes=1)
+    return None
+
+
+def revisions(preferences, profile, schedule):
+    """Identify the saved Profile and Configuration; empty when the candidate has saved nothing."""
+    config = profile["config"] if profile else None
+    if preferences is None and config:
+        preferences = candidate_preferences.defaults(None, config)
+    shown = {key: value for key, value in (preferences or {}).items() if key != "id"}
+    # Profile saves also update the search profile, so cover only what Configuration edits.
+    settings = config and [{key: config.get(key) for key in ("roles", "skills", "boards", "feeds", "excluded_employers")},
+                           schedule_config(schedule or DEFAULT_SCHEDULE)]
+
+    def revision(value):
+        return digest(json.dumps(value, sort_keys=True).encode())
+    return {"profile": "" if not shown or shown.get("defaults") else revision(shown),
+            "config": revision(settings) if settings else ""}
+
+
+def require_current(data, saved):
+    """Refuse a save from a page that loaded older values than those now saved."""
+    if "revision" in data and saved and data["revision"] != saved:
+        raise ValueError("Your saved data changed after this page loaded it, so nothing was overwritten. "
+                         "Copy any edits you want to keep, then reload the page.")
+
+
+def kept_mapping(registry, directory):
+    """Keep imported evidence and preferences that still apply to the résumés in a directory."""
+    names = {digest(path.read_bytes()): path.name for path in sorted(directory.iterdir())}
+    return {"claims": [claim for claim in registry.get("claims", [])
+                       if names.get(claim["source_sha256"]) == claim["source"]],
+            "variants": {role: names[sha] for role, sha in registry.get("variants", {}).items() if sha in names},
+            "review_questions": registry.get("review_questions", []),
+            "profile_preferences": registry.get("profile_preferences", {})}
+
+
 class ArchiveErrors:
     def error(self, message):
         raise ValueError(message)
@@ -92,7 +141,8 @@ class Dashboard:
             registry = latest(db, cipher, "resume-registry")
             profile = latest(db, cipher, "search-profile")
             schedule = latest(db, cipher, "dashboard-schedule") or DEFAULT_SCHEDULE
-            preferences = latest(db, cipher, "candidate-preferences") or candidate_preferences.defaults(
+            saved = latest(db, cipher, "candidate-preferences")
+            preferences = saved or candidate_preferences.defaults(
                 registry, profile["config"] if profile else None)
             report = latest(db, cipher, "live-search")
             return {"resumes": [{"filename": entry["filename"], "sha256": entry["sha256"]}
@@ -100,7 +150,9 @@ class Dashboard:
                     "folder_files": sorted(p.name for p in self.resume_dir.glob("*")
                                            if p.is_file() and p.suffix.lower() in {".pdf", ".docx"}),
                     "location": resume_location(registry), "profile": profile["config"] if profile else None,
-                    "preferences": {key: value for key, value in preferences.items() if key != "id"},
+                    "suggestions": suggest(registry), "countries": country_options(),
+                    "preferences": {key: value for key, value in preferences.items() if key not in {"id", "defaults"}},
+                    "revisions": revisions(saved, profile, schedule),
                     "schedule": schedule_config(schedule), "report": report,
                     "runs": worker.status(db, cipher)[:30], "running": self.running,
                     "message": self.message}
@@ -141,16 +193,20 @@ class Dashboard:
                     raise ValueError("Each résumé must be under 12 MB.")
                 (staging / name).write_bytes(raw)
             with self.archive() as (_, db, cipher, key):
-                result = import_collection(db, key, staging, {"claims": [], "variants": {}, "review_questions": []}, submit=True)
+                mapping = kept_mapping(latest(db, cipher, "resume-registry") or {}, staging)
+                result = import_collection(db, key, staging, mapping, submit=True)
             for name in names:
                 os.replace(staging / name, self.resume_dir / name)
         return f'Imported {result["files"]} résumé file(s). Review your current location and preferences in Profile.'
 
     def save_profile(self, data):
         with self.archive() as (_, db, cipher, _key):
+            # Lock before reading, so another process cannot save between the check and the write.
+            db.execute("BEGIN IMMEDIATE")
             registry = require_resume(db, cipher)
-            preferences = candidate_preferences.validate(registry, data)
             saved = latest(db, cipher, "search-profile")
+            require_current(data, revisions(latest(db, cipher, "candidate-preferences"), saved, None)["profile"])
+            preferences = candidate_preferences.validate(registry, data)
             config = candidate_preferences.apply(saved["config"], preferences) if saved else None
             if config and "adzuna" in config["feeds"] and not (
                     config["region"].get("country_code") and config["region"].get("state")):
@@ -163,9 +219,11 @@ class Dashboard:
 
     def configure(self, data):
         with self.archive() as (_, db, cipher, _key):
+            db.execute("BEGIN IMMEDIATE")
             registry = require_resume(db, cipher)
             saved = latest(db, cipher, "search-profile")
             preferences = latest(db, cipher, "candidate-preferences")
+            require_current(data, revisions(preferences, saved, latest(db, cipher, "dashboard-schedule"))["config"])
             if preferences is None and "region" in data:
                 # Compatibility with the previous dashboard API.
                 preferences = candidate_preferences.defaults(registry, saved["config"] if saved else None)
@@ -174,8 +232,9 @@ class Dashboard:
                                    work_types=list(candidate_preferences.WORK_TYPES) if data["include_remote"] else ["hybrid", "onsite"])
                 preferences = candidate_preferences.validate(registry, preferences)
             elif preferences is None:
-                preferences = candidate_preferences.validate(
-                    registry, candidate_preferences.defaults(registry, saved["config"] if saved else None))
+                # "defaults" marks values the candidate has not saved in Profile yet.
+                preferences = {"defaults": True, **candidate_preferences.validate(
+                    registry, candidate_preferences.defaults(registry, saved["config"] if saved else None))}
             config = live_search.profile(data["roles"], preferences["locations"], data["skills"],
                                          data["boards"], data["exclusions"], region=preferences["region"],
                                          feeds=data["feeds"], include_remote="remote" in preferences["work_types"])
@@ -194,13 +253,16 @@ class Dashboard:
         if self.running:
             return False
         with self.archive() as (_, db, cipher, _key):
-            require_resume(db, cipher)
-            worker._config(db, cipher)
-            schedule = schedule_config(latest(db, cipher, "dashboard-schedule") or DEFAULT_SCHEDULE)
             worker.initialize(db)
             if slot and db.execute("SELECT 1 FROM worker_run WHERE schedule_key IN (?,?)",
                                    ("discovery:" + slot, "prepare:" + slot)).fetchone():
                 return False
+            # Another process, or one that was just stopped, holds the worker: the scheduler tries again.
+            if slot and db.execute("SELECT 1 FROM worker_lease WHERE expires_at>?", (time.time(),)).fetchone():
+                return False
+            require_resume(db, cipher)
+            worker._config(db, cipher)
+            schedule = schedule_config(latest(db, cipher, "dashboard-schedule") or DEFAULT_SCHEDULE)
         self.running = True
         self.message = "Searching configured job sources…"
         threading.Thread(target=self.execute, args=(schedule, slot), daemon=True).start()
@@ -217,15 +279,25 @@ class Dashboard:
         finally:
             self.running = False
 
+    def start_due(self, moment):
+        """Start the latest due search unless it already ran; older missed ones are skipped."""
+        with self.archive() as (_, db, cipher, _key):
+            saved = db.execute("SELECT created FROM source WHERE kind='dashboard-schedule' "
+                               "ORDER BY rowid DESC LIMIT 1").fetchone()
+            if not saved:
+                return False
+            schedule = schedule_config(latest(db, cipher, "dashboard-schedule"))
+        # Times before the schedule was saved were never missed.
+        slot = latest_slot(schedule, datetime.fromisoformat(saved[0]), moment)
+        if not slot:
+            return False
+        with self.lock:
+            return self.launch(slot)
+
     def scheduler(self):
         while not self.stop.wait(5):
             try:
-                with self.archive() as (_, db, cipher, _key):
-                    schedule = schedule_config(latest(db, cipher, "dashboard-schedule") or DEFAULT_SCHEDULE)
-                slot = due_slot(schedule, datetime.now(timezone.utc))
-                if slot:
-                    with self.lock:
-                        self.launch(slot)
+                self.start_due(datetime.now(timezone.utc))
             except Exception:
                 self.message = "Scheduler could not start a session. Check Configuration."
 
@@ -323,6 +395,8 @@ def serve(data_dir=None, port=8765, *, open_browser=True):
                 if not 0 < length <= 65_000_000 or self.headers.get_content_type() != "application/json":
                     raise ValueError("Invalid request or upload too large.")
                 data = json.loads(self.rfile.read(length))
+                # A page opened before an upgrade sends no revision: treat it as out of date.
+                data.setdefault("revision", "")
                 message = app.action(self.path, data)
                 self.reply(200, {"message": message})
             except (ValueError, KeyError, TypeError) as error:

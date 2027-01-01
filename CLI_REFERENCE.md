@@ -38,7 +38,7 @@ python job_hunter.py configure --role "Software Engineer" --role "Developer" --l
 python job_hunter.py search
 ```
 
-Each board uses `provider:slug:employer`. You can repeat options to add roles, locations, skills, boards and excluded employers. Use `--exclude "Employer Name"` to exclude a company. Use `--all-locations` and omit `--location` to search every location. Re-running configure replaces your search preferences.
+Each board uses `provider:slug:employer`. You can repeat options to add roles, locations, skills, boards and excluded employers. Use `--exclude "Employer Name"` to exclude a company. Use `--all-locations` and omit `--location` to search every location. Re-running configure replaces the preferences it has options for. Employment types, pay and visa preferences saved in the dashboard are kept.
 
 Supported board formats:
 
@@ -77,7 +77,7 @@ python job_hunter.py run --mode discovery --timezone America/Toronto
 python job_hunter.py resume --run-id RUN_ID
 ```
 
-Use `--supplementary` for another run on the same date. The worker records new matches, previously seen openings and source coverage. Run status includes phase, counters and sanitized checkpoint events. Exit codes are 0 (complete), 10 (busy), 20 (partial or interrupted), and 30 (failed). The dashboard provides a recurring local scheduler with configurable time, frequency and target. Keep the server running for this scheduler. Advanced users can separately configure an OS scheduler after verifying dry runs.
+Use `--supplementary` for another run on the same date. The worker records new matches, previously seen openings and source coverage. Run status includes phase, counters and sanitized checkpoint events. Exit codes are 0 (complete), 10 (busy), 20 (partial or interrupted), and 30 (failed). The dashboard provides a recurring local scheduler with configurable time, frequency and target. Keep the server running for this scheduler; after a stop or sleep it runs only the latest missed search. Advanced users can separately configure an OS scheduler after verifying dry runs.
 
 An illustrative Linux cron entry for a 09:00 daily run on a host configured to the candidate's timezone is below. Replace both absolute paths and choose the timezone explicitly. Keep the local archive and logs private.
 

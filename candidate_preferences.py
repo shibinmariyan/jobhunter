@@ -2,11 +2,12 @@
 import re
 from decimal import Decimal, InvalidOperation
 
-from resume_location import FIELDS, configured_location, resume_location
+from resume_location import FIELDS, configured_location, country_options, resume_location
 
 WORK_TYPES = ("remote", "hybrid", "onsite")
 EMPLOYMENT_TYPES = ("full_time", "part_time", "contract", "internship")
 VISA_OPTIONS = ("unspecified", "authorized", "sponsorship_required", "sponsorship_preferred")
+MAX_VISAS = 30
 
 
 def defaults(registry, config=None):
@@ -22,6 +23,7 @@ def defaults(registry, config=None):
         "currency": config.get("currency", ""),
         "current_ctc": None,
         "expected_ctc": config.get("expected_ctc"),
+        "visas": config.get("visas", []),
         "visa_option": config.get("visa_option", "unspecified"),
         "visa_notes": "",
     }
@@ -45,6 +47,27 @@ def amount(value):
     if not number.is_finite() or not 0 <= number <= 1_000_000_000_000 or number.as_tuple().exponent < -2:
         raise ValueError("Enter an annual CTC between 0 and 1 trillion, with at most two decimal places.")
     return float(number)
+
+
+def visa_countries(entries):
+    """Validate the visa status for each country; visa_option covers all other countries."""
+    names = {option["code"]: option["name"] for option in country_options()}
+    if not isinstance(entries, list) or len(entries) > MAX_VISAS:
+        raise ValueError(f"Add up to {MAX_VISAS} visa countries.")
+    visas = {}
+    for entry in entries:
+        code, status, kind = (str(entry.get(key) or "").strip() for key in ("country_code", "status", "visa_type"))
+        code = code.lower()
+        if code not in names:
+            raise ValueError("Choose a country for each visa entry.")
+        if code in visas:
+            raise ValueError(f"{names[code]} is listed twice under visas. Keep one entry for each country.")
+        if status not in VISA_OPTIONS[1:]:
+            raise ValueError(f"Choose your work authorization for {names[code]}.")
+        if len(kind) > 80:
+            raise ValueError("Visa type must be under 80 characters.")
+        visas[code] = {"country": names[code], "country_code": code, "status": status, "visa_type": kind}
+    return list(visas.values())
 
 
 def validate(registry, data):
@@ -83,7 +106,7 @@ def validate(registry, data):
     return {"region": region, "locations": locations, "include_current_region": include_current,
             "all_locations": unrestricted, "work_types": work_types, "employment_types": employment,
             "currency": currency, "current_ctc": current, "expected_ctc": expected,
-            "visa_option": visa, "visa_notes": notes}
+            "visas": visa_countries(data.get("visas", [])), "visa_option": visa, "visa_notes": notes}
 
 
 def apply(config, preferences):
@@ -91,4 +114,6 @@ def apply(config, preferences):
     return {**config, **{key: preferences[key] for key in (
         "region", "locations", "include_current_region", "all_locations", "work_types",
         "employment_types", "currency", "expected_ctc", "visa_option")},
+        # Preferences saved before visas were set for each country have no list.
+        "visas": preferences.get("visas", []),
         "include_remote": "remote" in preferences["work_types"]}

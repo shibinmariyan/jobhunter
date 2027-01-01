@@ -30,6 +30,7 @@
         --surface: rgba(38, 53, 83, 0.55);
         --radius: 29px;
         --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+        --ease-drift: cubic-bezier(0.37, 0, 0.63, 1);
         --glass-shadow:
           0 16px 44px rgba(3, 10, 33, 0.25),
           inset 0 1px 0 rgba(255, 255, 255, 0.24),
@@ -286,9 +287,10 @@
         white-space: normal;
         line-height: 1.35;
         transition:
-          background 150ms ease,
-          box-shadow 150ms ease,
-          transform 150ms ease;
+          background 250ms ease,
+          border-color 250ms ease,
+          box-shadow 250ms ease,
+          transform 250ms var(--ease-out);
       }
       .primary {
         color: #142c47;
@@ -481,7 +483,9 @@
         min-width: 0;
         width: 100%;
         box-shadow: inset 0 2px 5px #070f2525;
-        transition: border-color 150ms ease;
+        transition:
+          border-color 250ms ease,
+          background 250ms ease;
       }
       .fields input::placeholder,
       .fields textarea::placeholder {
@@ -497,8 +501,20 @@
         background: #283952;
         color: #f0f5ff;
       }
-      .visa-card .grid {
-        grid-template-columns: 1fr;
+      .visa {
+        padding: 16px 0;
+        border-top: 1px solid var(--line);
+      }
+      .visa:first-child {
+        border-top: 0;
+        padding-top: 0;
+      }
+      .visa .secondary {
+        align-self: end;
+        justify-self: start;
+      }
+      .visa-card .actions {
+        margin: 4px 0 18px;
       }
       .schedule-card .grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -759,6 +775,182 @@
       form > .card:nth-child(n + 3) {
         animation-delay: 150ms;
       }
+      /* Glass that drifts slowly. Only transform changes, but the cards blur what
+         is behind them again on each frame: keep this to a few shapes. */
+      @keyframes drift-right {
+        from {
+          transform: rotate(-25deg);
+        }
+        to {
+          transform: translate(-4vw, 4vh) rotate(-18deg);
+        }
+      }
+      @keyframes drift-left {
+        from {
+          transform: rotate(27deg);
+        }
+        to {
+          transform: translate(5vw, -4vh) rotate(20deg);
+        }
+      }
+      @keyframes float-large {
+        from {
+          transform: rotate(-24deg);
+        }
+        to {
+          transform: translate(-12px, 8px) rotate(-19deg);
+        }
+      }
+      @keyframes float-small {
+        from {
+          transform: rotate(18deg);
+        }
+        to {
+          transform: translate(14px, -9px) rotate(12deg);
+        }
+      }
+      body::before {
+        animation: drift-right 90s var(--ease-drift) infinite alternate;
+        will-change: transform;
+      }
+      body::after {
+        animation: drift-left 110s var(--ease-drift) infinite alternate;
+        will-change: transform;
+      }
+      #onboarding::before {
+        animation: float-large 44s var(--ease-drift) infinite alternate;
+      }
+      #onboarding::after {
+        animation: float-small 36s var(--ease-drift) infinite alternate;
+      }
+      /* Glow that follows the pointer: a soft light inside and a bright edge. */
+      .card:not(#onboarding) {
+        position: relative;
+      }
+      .card:not(#onboarding)::before,
+      .card:not(#onboarding)::after {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 350ms ease;
+      }
+      .card:not(#onboarding)::before {
+        background: radial-gradient(
+          340px circle at var(--x, 50%) var(--y, 0),
+          #a9dcff1f,
+          transparent 70%
+        );
+      }
+      .card:not(#onboarding)::after {
+        padding: 1.5px;
+        background: radial-gradient(
+          260px circle at var(--x, 50%) var(--y, 0),
+          #dff5ffa6,
+          transparent 70%
+        );
+        mask:
+          linear-gradient(#000 0 0) content-box exclude,
+          linear-gradient(#000 0 0);
+      }
+      .card:not(#onboarding):hover::before,
+      .card:not(#onboarding):hover::after {
+        opacity: 1;
+      }
+      /* Hover. Only for real pointers: a tap would leave the effect stuck on. */
+      .job,
+      .file,
+      .upload,
+      tbody tr,
+      .logo {
+        transition:
+          background 250ms ease,
+          border-color 250ms ease,
+          box-shadow 250ms ease;
+      }
+      .job a {
+        display: inline-block;
+        transition:
+          color 250ms ease,
+          transform 250ms var(--ease-out);
+      }
+      .check,
+      summary {
+        transition: color 250ms ease;
+      }
+      @media (hover: hover) {
+        .primary:hover:not(:disabled) {
+          box-shadow:
+            0 8px 26px #7fc8f559,
+            inset 0 1px 2px #fff;
+        }
+        .secondary:hover:not(:disabled) {
+          border-color: #cfe6ff99;
+          box-shadow:
+            0 6px 20px #7fb4f033,
+            inset 0 1px 0 #d5eaff40;
+        }
+        .primary:hover:not(:disabled, :active),
+        .secondary:hover:not(:disabled, :active) {
+          transform: translateY(-1px);
+        }
+        .fields input:hover:not(:focus),
+        .fields textarea:hover:not(:focus),
+        .fields select:hover:not(:focus) {
+          border-color: #c8dcff73;
+          background: rgba(20, 36, 66, 0.5);
+        }
+        .job:hover,
+        .file:hover,
+        tbody tr:hover {
+          background: linear-gradient(
+            90deg,
+            transparent,
+            #b9dcff14 12% 88%,
+            transparent
+          );
+        }
+        .job a:hover {
+          color: white;
+          transform: translateX(3px);
+        }
+        .upload:hover {
+          border-color: #cdeaffd9;
+          box-shadow: inset 0 0 34px #9fd4ff1f;
+        }
+        .check:hover,
+        summary:hover {
+          color: white;
+        }
+        .brand:hover .logo {
+          box-shadow:
+            0 0 20px #a7e3fc73,
+            inset 0 1px 3px white;
+        }
+      }
+      :root.still body::before,
+      :root.still body::after,
+      :root.still #onboarding::before,
+      :root.still #onboarding::after {
+        animation-play-state: paused !important;
+      }
+      .motion-toggle {
+        display: block;
+        margin: 26px auto 0;
+        padding: 8px 15px;
+        border: 1px solid #b9d6fe40;
+        border-radius: 100px;
+        color: var(--muted);
+        background: #09142740;
+        font-size: 12px;
+        transition: color 150ms ease;
+      }
+      .motion-toggle:hover {
+        color: white;
+      }
       button[aria-busy="true"] {
         opacity: 0.85;
         cursor: progress;
@@ -918,6 +1110,14 @@
         }
         .progress.on::before {
           width: 100%;
+        }
+        .motion-toggle {
+          display: none;
+        }
+        .primary:hover:not(:disabled, :active),
+        .secondary:hover:not(:disabled, :active),
+        .job a:hover {
+          transform: none;
         }
       }
       @media (prefers-reduced-transparency: reduce) {
@@ -1176,32 +1376,41 @@
             </div>
             <div class="card visa-card">
               <h2>Visa and work authorization</h2>
-              <div class="grid">
+              <p class="hint">
+                Add each country you are applying to, such as the United States
+                or the United Kingdom. To search there as well, add the country
+                to your expected locations.
+              </p>
+              <div id="visa-list"></div>
+              <div class="actions">
+                <button type="button" id="add-visa" class="secondary">
+                  Add country
+                </button>
+              </div>
+              <div class="fields">
                 <label
-                  >Visa preference<select id="visa_option">
+                  >All other countries<select id="visa_option">
                     <option value="unspecified">No preference specified</option>
-                    <option value="authorized">
-                      Already authorized to work
-                    </option>
+                    <option value="authorized">Authorized to work</option>
                     <option value="sponsorship_required">
-                      Visa sponsorship required
+                      Need sponsorship
                     </option>
                     <option value="sponsorship_preferred">
-                      Visa sponsorship preferred
+                      Prefer sponsorship
                     </option>
                   </select></label
                 >
                 <label
-                  >Visa details<textarea
+                  >Other visa details<textarea
                     id="visa_notes"
                     maxlength="1000"
-                    placeholder="Optional countries, existing work permits or visa requirements"
+                    placeholder="Optional, for example permit expiry dates or relocation needs"
                   ></textarea>
                 </label>
               </div>
-              <p class="hint">
-                Sponsorship and compensation are reviewed against available
-                listing details.
+              <p class="hint" style="margin-top: 12px">
+                Jobs are not hidden because of visas. If you need sponsorship in
+                a job's country, it appears under "Details to check".
               </p>
             </div>
             <div class="actions">
@@ -1224,6 +1433,9 @@
           <form id="settings" class="fields">
             <div class="card">
               <h2>Search preferences</h2>
+              <p class="hint" id="suggested-note" hidden>
+                Suggested from your résumé. Change anything you like, then save.
+              </p>
               <div class="grid">
                 <label
                   >Target job titles<textarea
@@ -1250,9 +1462,14 @@
                 Location, work type, compensation and visa preferences are
                 managed in your profile.
               </p>
-              <button type="button" class="secondary" data-go="profile">
-                Edit profile
-              </button>
+              <div class="actions">
+                <button type="button" class="secondary" id="suggest">
+                  Suggest from résumé
+                </button>
+                <button type="button" class="secondary" data-go="profile">
+                  Edit profile
+                </button>
+              </div>
             </div>
             <div class="card">
               <h2>Job sources</h2>
@@ -1316,7 +1533,8 @@
               </div>
               <p class="hint">
                 Recurring searches run while Job Hunter is open on your machine.
-                Keep the dashboard server running at the scheduled time.
+                If it was closed or asleep at the scheduled time, the latest
+                missed search runs once when it is running again.
               </p>
               <div class="grid">
                 <label
@@ -1401,21 +1619,40 @@
           </div>
         </section>
       </main>
+      <button type="button" id="motion-toggle" class="motion-toggle">
+        Pause background motion
+      </button>
     </div>
     <script>
       const $ = (id) => document.getElementById(id);
       let state = null,
         showAll = false,
-        formLoaded = false,
-        profileLoaded = false,
         busy = false,
         jobRenderKey = null,
         resumeRenderKey = null,
         jobsShown = { report: null, count: 0 },
         noticeId = 0,
         noticeTimer = 0,
+        visaRows = 0,
         pollError = null,
         boards = [];
+      // What each form showed when last filled, to detect unsaved edits, and the
+      // saved revision it came from, so a save cannot overwrite newer data.
+      const loaded = { profile: null, config: null };
+      const formData = { profile: () => profileData(), config: () => configData() };
+      const markLoaded = (form) =>
+        (loaded[form] = {
+          shown: JSON.stringify(formData[form]()),
+          revision: state.revisions[form],
+        });
+      const edited = (form) =>
+        !!loaded[form] && JSON.stringify(formData[form]()) !== loaded[form].shown;
+      // Refill a form when the saved data changed elsewhere, but keep unsaved edits.
+      const needsFill = (form) =>
+        !loaded[form] ||
+        (loaded[form].revision !== state.revisions[form] && !edited(form));
+      // The last résumé suggestion put in each field, to tell it from typed text.
+      const suggested = { roles: "", skills: "" };
       const text = (id, value) => ($(id).textContent = value);
       const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)";
       const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -1439,11 +1676,47 @@
           options,
         );
       }
+      function collapse(el) {
+        el.style.overflow = "hidden";
+        return animate(
+          el,
+          [
+            { height: el.offsetHeight + "px" },
+            { height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0 },
+          ],
+          { duration: 200, fill: "forwards" },
+        );
+      }
       function setHidden(el, hidden) {
         if (el.hidden === hidden) return;
         el.hidden = hidden;
         if (!hidden) rise(el);
       }
+      // Moving backgrounds need a way to stop them; the choice is remembered.
+      function setStill(still) {
+        document.documentElement.classList.toggle("still", still);
+        text(
+          "motion-toggle",
+          (still ? "Resume" : "Pause") + " background motion",
+        );
+      }
+      setStill(localStorage.getItem("still") === "1");
+      $("motion-toggle").onclick = () => {
+        const still = !document.documentElement.classList.contains("still");
+        localStorage.setItem("still", still ? "1" : "0");
+        setStill(still);
+      };
+      document.addEventListener(
+        "pointermove",
+        (event) => {
+          const card = event.target.closest?.(".card");
+          if (!card) return;
+          const box = card.getBoundingClientRect();
+          card.style.setProperty("--x", event.clientX - box.left + "px");
+          card.style.setProperty("--y", event.clientY - box.top + "px");
+        },
+        { passive: true },
+      );
       function countTo(id, value) {
         const el = $(id);
         if (el.dataset.value === String(value)) return;
@@ -1561,6 +1834,7 @@
           "visa_notes",
         ])
           $(id).value = p[id] ?? "";
+        $("visa-list").replaceChildren(...(p.visas || []).map(visaRow));
         for (const [name, values] of [
           ["work_type", p.work_types],
           ["employment_type", p.employment_types],
@@ -1568,8 +1842,115 @@
           document
             .querySelectorAll(`[name=${name}]`)
             .forEach((el) => (el.checked = values.includes(el.value)));
-        profileLoaded = true;
+        markLoaded("profile");
       }
+      const COMMON_COUNTRIES =
+        "us gb ca au de ie nl nz sg ae".split(" ");
+      // Suggestions only: any other visa type can be typed in.
+      const VISA_TYPES = {
+        us: "H-1B, L-1, O-1, TN, E-3, F-1 OPT, H-4 EAD, Green Card",
+        gb: "Skilled Worker, Health and Care Worker, Global Talent, High Potential Individual, Graduate, Indefinite leave to remain",
+        ca: "Employer-specific work permit, Open work permit, Post-Graduation Work Permit, Permanent residence",
+        au: "Skills in Demand (482), Employer Nomination (186), Skilled Independent (189), Temporary Graduate (485)",
+        de: "EU Blue Card, Skilled worker visa, Opportunity Card",
+        ie: "Critical Skills Employment Permit, General Employment Permit, Stamp 4",
+        nl: "Highly skilled migrant, EU Blue Card, Orientation year",
+        nz: "Accredited Employer Work Visa, Skilled Migrant residence",
+        sg: "Employment Pass, S Pass, Permanent residence",
+        ae: "Employment visa, Green visa, Golden visa",
+      };
+      function labelled(title, control) {
+        const label = element("label", title);
+        label.append(control);
+        return label;
+      }
+      function visaRow(visa = {}) {
+        const row = element("div", null, "visa grid"),
+          country = element("select"),
+          status = element("select"),
+          type = element("input"),
+          types = element("datalist"),
+          remove = element("button", "Remove", "secondary");
+        const options = (title, countries) => {
+          const group = element("optgroup");
+          group.label = title;
+          group.append(...countries.map((c) => new Option(c.name, c.code)));
+          return group;
+        };
+        const all = state.countries || [];
+        country.append(
+          new Option("Choose a country", ""),
+          options(
+            "Common destinations",
+            COMMON_COUNTRIES.map((code) =>
+              all.find((c) => c.code === code),
+            ).filter(Boolean),
+          ),
+          options(
+            "All countries",
+            all.filter((c) => !COMMON_COUNTRIES.includes(c.code)),
+          ),
+        );
+        // Reuse the wording of the "All other countries" choices.
+        status.append(
+          ...[...$("visa_option").options]
+            .slice(1)
+            .map((o) => new Option(o.textContent.trim(), o.value)),
+        );
+        const describe = () => {
+          const name = country.selectedOptions[0].textContent;
+          remove.setAttribute(
+            "aria-label",
+            "Remove " + (country.value ? name : "this country"),
+          );
+          types.replaceChildren(
+            ...(VISA_TYPES[country.value] || "")
+              .split(", ")
+              .filter(Boolean)
+              .map((value) => new Option(value, value)),
+          );
+        };
+        country.name = "visa-country";
+        status.name = "visa-status";
+        type.name = "visa-type";
+        country.required = true;
+        country.value = visa.country_code || "";
+        status.value = visa.status || "sponsorship_required";
+        type.value = visa.visa_type || "";
+        type.maxLength = 80;
+        type.placeholder = "Optional";
+        types.id = "visa-types-" + ++visaRows;
+        type.setAttribute("list", types.id);
+        country.onchange = () => {
+          type.value = "";
+          describe();
+        };
+        describe();
+        remove.type = "button";
+        remove.onclick = async () => {
+          // Leave the form at once, so saving mid-animation is correct.
+          row.classList.add("removed");
+          row
+            .querySelectorAll("select, input, button")
+            .forEach((el) => (el.disabled = true));
+          await collapse(row);
+          row.remove();
+        };
+        row.append(
+          labelled("Country", country),
+          labelled("Work authorization", status),
+          labelled("Visa or permit type", type),
+          remove,
+          types,
+        );
+        return row;
+      }
+      $("add-visa").onclick = () => {
+        const row = visaRow();
+        $("visa-list").append(row);
+        rise(row);
+        row.querySelector("select").focus();
+      };
       function resumeItems(items) {
         const nodes = [];
         for (const item of items) {
@@ -1674,8 +2055,49 @@
             Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
         $("enabled").checked = s.enabled;
         updateCron();
-        formLoaded = true;
+        suggested.roles = suggested.skills = "";
+        markLoaded("config");
       }
+      // Until the first save, fill titles and skills from the résumé. A field the
+      // candidate has changed, or cleared, no longer equals its last suggestion.
+      function prefill() {
+        let showing = false;
+        const untouched = !edited("config");
+        for (const id of ["roles", "skills"]) {
+          const value = (state.suggestions?.[id] || []).join("\n");
+          if (!state.profile && $(id).value === suggested[id]) {
+            if (value !== suggested[id]) $(id).value = suggested[id] = value;
+            showing ||= !!value;
+          }
+        }
+        if (untouched) markLoaded("config");
+        setHidden($("suggested-note"), !showing);
+        $("suggest").hidden = !state.resumes.length;
+      }
+      $("suggest").onclick = () => {
+        const found = state.suggestions || { roles: [], skills: [] };
+        const added = {};
+        for (const id of ["roles", "skills"]) {
+          const current = lines(id),
+            known = new Set(current.map((value) => value.toLowerCase())),
+            extra = found[id].filter((value) => !known.has(value.toLowerCase()));
+          added[id] = extra.length;
+          if (extra.length) $(id).value = [...current, ...extra].join("\n");
+        }
+        const count = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+        if (!found.roles.length && !found.skills.length)
+          notice("No job titles or skills could be read from your résumé.", true);
+        else if (!added.roles && !added.skills)
+          notice("Everything found in your résumé is already listed.");
+        else
+          notice(
+            "Added " +
+              count(added.roles, "job title") +
+              " and " +
+              count(added.skills, "skill") +
+              ". Review them, then save.",
+          );
+      };
       function renderBoards() {
         const list = $("board-list");
         list.replaceChildren();
@@ -1695,15 +2117,7 @@
             if (!boards.includes(board)) return;
             // Update the data first, so saving mid-animation is correct.
             boards.splice(boards.indexOf(board), 1);
-            row.style.overflow = "hidden";
-            await animate(
-              row,
-              [
-                { height: row.offsetHeight + "px" },
-                { height: 0, paddingTop: 0, paddingBottom: 0, opacity: 0 },
-              ],
-              { duration: 200, fill: "forwards" },
-            );
+            await collapse(row);
             renderBoards();
           };
           row.append(remove);
@@ -1863,8 +2277,9 @@
         }
       }
       function render() {
-        if (!formLoaded) renderForm();
-        if (!profileLoaded) renderProfile();
+        if (needsFill("config")) renderForm();
+        prefill();
+        if (needsFill("profile")) renderProfile();
         const r = state.report,
           s = state.schedule;
         const location = regionText(state.location.region);
@@ -1993,9 +2408,12 @@
           const result = await response.json();
           if (!response.ok) throw Error(result.error);
           notice(result.message);
-          if (path === "/api/config") formLoaded = false;
-          if (path === "/api/profile" || path === "/api/resumes")
-            profileLoaded = false;
+          if (path === "/api/config") loaded.config = null;
+          if (
+            path === "/api/profile" ||
+            (path === "/api/resumes" && !edited("profile"))
+          )
+            loaded.profile = null;
           await refresh();
         } catch (error) {
           notice(error.message, true);
@@ -2011,57 +2429,66 @@
           .map((s) => s.trim())
           .filter(Boolean);
       }
+      const profileData = () => ({
+        region: Object.fromEntries(
+          ["country", "country_code", "state", "city"].map((id) => [
+            id,
+            $(id).value,
+          ]),
+        ),
+        locations: lines("locations"),
+        include_current_region: $("include_current_region").checked,
+        all_locations: $("all_locations").checked,
+        work_types: [
+          ...document.querySelectorAll("[name=work_type]:checked"),
+        ].map((el) => el.value),
+        employment_types: [
+          ...document.querySelectorAll("[name=employment_type]:checked"),
+        ].map((el) => el.value),
+        currency: $("currency").value,
+        current_ctc: $("current_ctc").value,
+        expected_ctc: $("expected_ctc").value,
+        visas: [
+          ...document.querySelectorAll("#visa-list .visa:not(.removed)"),
+        ].map((row) => ({
+          country_code: row.querySelector("[name=visa-country]").value,
+          status: row.querySelector("[name=visa-status]").value,
+          visa_type: row.querySelector("[name=visa-type]").value,
+        })),
+        visa_option: $("visa_option").value,
+        visa_notes: $("visa_notes").value,
+      });
       $("profile-settings").addEventListener("submit", (event) => {
         event.preventDefault();
         action(
           "/api/profile",
-          {
-            region: Object.fromEntries(
-              ["country", "country_code", "state", "city"].map((id) => [
-                id,
-                $(id).value,
-              ]),
-            ),
-            locations: lines("locations"),
-            include_current_region: $("include_current_region").checked,
-            all_locations: $("all_locations").checked,
-            work_types: [
-              ...document.querySelectorAll("[name=work_type]:checked"),
-            ].map((el) => el.value),
-            employment_types: [
-              ...document.querySelectorAll("[name=employment_type]:checked"),
-            ].map((el) => el.value),
-            currency: $("currency").value,
-            current_ctc: $("current_ctc").value,
-            expected_ctc: $("expected_ctc").value,
-            visa_option: $("visa_option").value,
-            visa_notes: $("visa_notes").value,
-          },
+          { ...profileData(), revision: loaded.profile.revision },
           event.submitter,
         );
+      });
+      const configData = () => ({
+        roles: lines("roles"),
+        skills: lines("skills"),
+        exclusions: lines("exclusions"),
+        boards: boards.map((b) => [b.provider, b.slug, b.employer].join(":")),
+        feeds: [...document.querySelectorAll("[name=feed]:checked")].map(
+          (el) => el.value,
+        ),
+        schedule: {
+          enabled: $("enabled").checked,
+          frequency: $("frequency").value,
+          timezone: $("timezone").value,
+          hour: Number($("hour").value),
+          minute: Number($("minute").value),
+          weekday: Number($("weekday").value),
+          target: Number($("target").value),
+        },
       });
       $("settings").addEventListener("submit", (event) => {
         event.preventDefault();
         action(
           "/api/config",
-          {
-            roles: lines("roles"),
-            skills: lines("skills"),
-            exclusions: lines("exclusions"),
-            boards: boards.map((b) => [b.provider, b.slug, b.employer].join(":")),
-            feeds: [...document.querySelectorAll("[name=feed]:checked")].map(
-              (el) => el.value,
-            ),
-            schedule: {
-              enabled: $("enabled").checked,
-              frequency: $("frequency").value,
-              timezone: $("timezone").value,
-              hour: Number($("hour").value),
-              minute: Number($("minute").value),
-              weekday: Number($("weekday").value),
-              target: Number($("target").value),
-            },
-          },
+          { ...configData(), revision: loaded.config.revision },
           event.submitter,
         );
       });
