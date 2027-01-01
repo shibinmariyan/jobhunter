@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import URLError
 
 from docx import Document
 
@@ -242,6 +243,20 @@ class DashboardTests(unittest.TestCase):
             before = registry()
             app.action("/api/resumes", {"files": []})
             self.assertEqual(registry(), before)
+            # An identical copy does not displace the cited file, and a later change in text extraction does not block imports.
+            (folder / "one_copy.docx").write_bytes((folder / "one.docx").read_bytes())
+            with patch("resume_registry.extract", return_value=[{"location": "paragraph 1", "text": "Read differently"}]):
+                message = app.action("/api/resumes", {"files": []})
+            self.assertIn("2 imported evidence quote(s) no longer match", message)
+            self.assertEqual(registry()["claims"], [{**claim, "status": "needs_review"} for claim in before["claims"]])
+            # They are used again once the text matches.
+            self.assertNotIn("no longer match", app.action("/api/resumes", {"files": []}))
+            self.assertEqual(registry()["claims"], before["claims"])
+            # Evidence follows a renamed résumé.
+            (folder / "one_copy.docx").unlink()
+            (folder / "one.docx").rename(folder / "renamed.docx")
+            app.action("/api/resumes", {"files": []})
+            self.assertEqual([claim["source"] for claim in registry()["claims"]], ["renamed.docx", "two.docx"])
             # Evidence goes only with the résumé it cites.
             (folder / "two.docx").unlink()
             app.action("/api/resumes", {"files": []})
@@ -249,6 +264,54 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual([claim["id"] for claim in after["claims"]], ["one"])
             self.assertEqual(list(after["variants"]), ["first"])
             self.assertEqual(after["profile_preferences"], mapping["profile_preferences"])
+
+    def test_retry_waits_and_limit(self):
+        started = datetime(2027, 1, 5, 9, tzinfo=timezone.utc)
+
+        def ready(minutes, attempt, offline=0, state="failed"):
+            return not dashboard_server.done_or_waiting((state, attempt, started.isoformat(), offline),
+                                                        started + timedelta(minutes=minutes))
+        for attempt, offline, wait in ((1, 0, 1), (2, 0, 2), (3, 1, 4), (4, 4, 8), (40, 40, 60)):
+            self.assertFalse(ready(wait - .1, attempt, offline), attempt)
+            self.assertTrue(ready(wait, attempt, offline), attempt)
+        # Offline attempts do not count, but other failures after them do.
+        self.assertTrue(ready(600, 5, 3))
+        self.assertFalse(ready(600, 6, 3))
+        for state in ("complete", "partial"):
+            self.assertFalse(ready(600, 1, state=state))
+        self.assertTrue(ready(600, 1, state="running"))
+
+    def test_page_survives_blocked_storage(self):
+        page = Path(dashboard_server.__file__).with_name("dashboard.html").read_text(encoding="utf-8")
+        uses = page.split("localStorage.")
+        self.assertGreater(len(uses), 1)
+        for before in uses[:-1]:
+            self.assertRegex(before, r"try \{\s*[\w(]*$")
+
+    def test_command_line_search_offline(self):
+        previous = os.umask(0o077)
+        self.addCleanup(os.umask, previous)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            document = Document()
+            document.add_paragraph("Example Candidate")
+            document.add_paragraph("Pune, Maharashtra, India")
+            document.save(root / "cv.docx")
+
+            def run(*arguments):
+                with patch("sys.argv", ["job_hunter.py", "--data-dir", str(root / "archive"), *arguments]), \
+                        contextlib.redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()) as errors:
+                    try:
+                        job_hunter.main()
+                    except SystemExit as stop:
+                        return stop.code, errors.getvalue()
+                return 0, errors.getvalue()
+            self.assertEqual(run("onboard", str(root / "cv.docx"))[0], 0)
+            self.assertEqual(run("configure", "--role", "Engineer", "--board", "greenhouse:example:Example")[0], 0)
+            with patch("job_providers.request_data", side_effect=URLError("offline")):
+                code, message = run("search")
+            self.assertEqual(code, 2)
+            self.assertIn("Your last results are kept", message)
 
     def test_latest_slot(self):
         def at(*parts):
@@ -330,6 +393,58 @@ class DashboardTests(unittest.TestCase):
                 self.assertTrue(app.start_due(later))
                 wait(app)
                 self.assertEqual(keys(app), expected + [later.strftime("discovery:cron:%Y-%m-%dT09:00")])
+
+            def last(app):
+                with app.archive() as (_, db, _cipher, _key):
+                    return db.execute("SELECT state,error,attempt FROM worker_run ORDER BY created DESC").fetchone()
+
+            def set_run(app, **values):
+                with app.archive() as (_, db, _cipher, _key), db:
+                    for key, value in values.items():
+                        db.execute(f"UPDATE worker_run SET {key}=? WHERE created=(SELECT max(created) FROM worker_run)", (value,))
+
+            # Offline: the last results stay, and the same search runs once a source answers.
+            later += timedelta(days=1)
+            report = app.state()["report"]
+            with patch("worker.live_search.search", side_effect=live_search.SourcesUnreachable):
+                self.assertTrue(app.start_due(later))
+                wait(app)
+                self.assertEqual(last(app), ("failed", "sources_unreachable", 1))
+                self.assertEqual(app.state()["report"], report)
+                self.assertIn("last results are kept", app.message)
+                # It waits before trying again, and being offline for long does not use up the search.
+                for hours in range(1, 5):
+                    set_run(app, updated=later.isoformat())
+                    self.assertFalse(app.start_due(later + timedelta(seconds=59)))
+                    self.assertTrue(app.start_due(later + timedelta(hours=hours)))
+                    wait(app)
+                self.assertEqual(last(app), ("failed", "sources_unreachable", 5))
+                # An interruption afterwards is only the first attempt that counts.
+                set_run(app, state="running", error=None, attempt=6)
+            # A retry uses the settings saved since the first attempt.
+            app.action("/api/profile", {**app.state()["preferences"], "locations": ["Dubai"]})
+            with patch("worker.live_search.search", side_effect=offline_search) as search:
+                self.assertTrue(app.start_due(later + timedelta(hours=6)))
+                wait(app)
+                self.assertEqual(last(app)[0], "complete")
+                self.assertEqual(search.call_args.args[2]["locations"], ["Dubai"])
+                # A search whose process was killed resumes after a restart, up to the attempt limit.
+                later += timedelta(days=1)
+                self.assertTrue(app.start_due(later))
+                wait(app)
+                set_run(app, state="running", attempt=dashboard_server.MAX_ATTEMPTS)
+                self.assertFalse(start().start_due(later))
+                set_run(app, attempt=1)
+                app = start()
+                self.assertTrue(app.start_due(later))
+                wait(app)
+                self.assertEqual(last(app), ("complete", None, 2))
+                self.assertFalse(app.start_due(later))
+                # Another process tried the search after this one decided to, so it does not try again.
+                set_run(app, state="failed")
+                calls = search.call_count
+                app.execute(app.state()["schedule"], later.strftime("cron:%Y-%m-%dT09:00"), 1)
+                self.assertEqual((last(app)[2], search.call_count), (2, calls))
 
     def test_schedule_validation(self):
         with self.assertRaises(ValueError):

@@ -166,7 +166,10 @@ def main():
                 cli.error("Run configure before searching.")
             config = saved["config"]
             config["excluded_employers"] += registry.get("profile_preferences", {}).get("excluded_employers", [])
-            report = live_search.search(db, cipher, config, discovery_only=True)
+            try:
+                report = live_search.search(db, cipher, config, discovery_only=True)
+            except live_search.SourcesUnreachable as error:
+                cli.error(f"{error} Check your internet connection. Your last results are kept.")
             report_path = root / "search-results.html"
             live_search.dashboard(report, report_path)
             result = {"run_id": report["id"], "counts": report["counts"], "coverage": report["coverage"],

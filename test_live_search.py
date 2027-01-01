@@ -6,8 +6,8 @@ from urllib.error import HTTPError, URLError
 
 from cryptography.fernet import Fernet
 
-from live_search import (REVIEW_CHECKS, all_records, confirm_review, dashboard, mentions, profile,
-                         save_record, search, title_matches, visa_questions)
+from live_search import (REVIEW_CHECKS, SourcesUnreachable, all_records, confirm_review, dashboard, job_countries,
+                         listing_rows, mentions, profile, save_record, search, title_matches, visa_questions)
 from sources import connect
 
 
@@ -100,13 +100,97 @@ class SearchTests(unittest.TestCase):
         for location in ("San Francisco, CA", "Atlanta, Georgia", "Newark, New Jersey", "Unknown"):
             self.assertIn("does not name its country. If it is United States or United Kingdom", asked(location)[0])
 
+    def test_listing_countries(self):
+        def codes(location, **fields):
+            return sorted(job_countries({"location": location, **fields}))
+        for location, expected in {
+                "Amsterdam, The Netherlands": ["nl"], "United States of America": ["us"], "Remote - U.S.": ["us"],
+                "US or Canada": ["ca", "us"], "Hong Kong": ["hk"], "Istanbul, Turkey": ["tr"], "London, England": ["gb"],
+                "Trinidad and Tobago": ["tt"], "Mexico City, Mexico": ["mx"],
+                # US towns named after countries, and countries followed by what looks like a state.
+                "Lebanon, NH": [], "Jordan, MN": [], "Peru, Indiana": [], "Lebanon, IN": [], "Lebanon, OR": [],
+                "Lebanon, NH 03766": [], "Lebanon, NH or Remote": [], "Jamaica, New York": [], "Beirut, Lebanon": ["lb"],
+                "Remote, Canada, California, New York": ["ca"], "Perth, Australia, WA": ["au"], "Remote in Malta": ["mt"], "Lebanon, NH, United States": ["us"],
+                "US, CA, Santa Clara": ["us"], "Toronto, Canada, CA": ["ca"], "Toronto, Canada, New York, NY": ["ca"]}.items():
+            self.assertEqual(codes(location), expected, location)
+        self.assertEqual(codes("Berlin, BE, de", country_code="de"), ["de"])
+        row = next(listing_rows({"provider": "smartrecruiters", "slug": "example", "employer": "Example"}, {"items": [
+            {"id": "1", "name": "Engineer", "location": {"city": "Berlin", "country": "de"}}]}))
+        self.assertEqual(row["country_code"], "de")
+
+    def test_long_listing_fields_are_bounded(self):
+        rows = list(listing_rows({"provider": "lever", "slug": "example", "employer": "Example"}, [
+            {"id": "1", "text": "s-" * 100_000, "hostedUrl": "https://example.org/1",
+             "categories": {"location": "," * 100_000}}]))
+        self.assertEqual((len(rows[0]["title"]), len(rows[0]["location"])), (500, 5000))
+        self.assertFalse(title_matches("x" * 500 + " Engineer", "Engineer"))
+        # Many real locations still fit.
+        places = ", ".join(f"City {i}, Germany" for i in range(200))
+        rows = list(listing_rows({"provider": "lever", "slug": "example", "employer": "Example"}, [
+            {"id": "1", "text": "Engineer", "hostedUrl": "https://example.org/1", "categories": {"location": places}}]))
+        self.assertEqual(rows[0]["location"], places)
+        with self.assertRaises(ValueError):
+            profile(["x" * 121], [], [], ["lever:sample:Sample"], [])
+
+    def test_unreachable_sources_do_not_replace_results(self):
+        config = profile(["Engineer"], [], [], ["lever:sample:Sample", "lever:other:Other"], [])
+
+        def fetcher(*errors):
+            results = iter(errors)
+
+            def fetch(_board):
+                error = next(results)
+                if error:
+                    raise error
+                return []
+            return fetch
+        with tempfile.TemporaryDirectory() as directory:
+            db, cipher = connect(Path(directory) / "archive.sqlite"), Fernet(Fernet.generate_key())
+            with self.assertRaises(SourcesUnreachable):
+                search(db, cipher, config, fetcher(URLError("offline"), TimeoutError()), discovery_only=True)
+            self.assertEqual(all_records(db, cipher, "live-search"), [])
+            # One answer is enough for a report, and a broken answer is not a connection problem.
+            for errors in ((URLError("offline"), None), (ValueError(), ValueError())):
+                search(db, cipher, config, fetcher(*errors), discovery_only=True)
+            self.assertEqual(len(all_records(db, cipher, "live-search")), 2)
+            # The same through the parallel fetch. Adzuna without a state is never contacted, so it does not count.
+            config = {**config, "feeds": ["adzuna"]}
+            with patch("job_providers.request_data", side_effect=URLError("offline")) as request, \
+                    patch.dict("os.environ", {"ADZUNA_APP_ID": "example", "ADZUNA_APP_KEY": "example"}):
+                with self.assertRaises(SourcesUnreachable):
+                    search(db, cipher, config, discovery_only=True)
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(len(all_records(db, cipher, "live-search")), 2)
+            db.close()
+
     def test_titles_and_skills_match_as_written_in_listings(self):
         for title in ("Senior Full-Stack Engineer", "Fullstack Engineer", "Full Stack Engineer II"):
             self.assertTrue(title_matches(title, "Full Stack Engineer"), title)
         self.assertFalse(title_matches("Backend Engineer", "Full Stack Engineer"))
         self.assertTrue(mentions("Runs on RDS, Node.js and C++.", "rds"))
         self.assertTrue(mentions("Runs on RDS, Node.js and C++.", "C++"))
-        for text, skill in (("High standards", "RDS"), ("JavaScript", "Java"), ("C++", "C"), ("Good", "Go")):
+        for role, title in (("SRE", "Sales Representative"), ("PM", "Shop Manager"), ("DBA", "Head of Brand Backoffice")):
+            self.assertFalse(title_matches(title, role), role)
+        for role, title in (("SRE", "Senior SRE (Remote)"), ("Fullstack Developer", "Full Stack Developers"),
+                            ("C++ Developer", "C++ Developer"), (".NET Developer", "ASP.NET Developer")):
+            self.assertTrue(title_matches(title, role), role)
+        # Short roles take only known endings; longer ones may continue.
+        for role, title in (("React", "ReactJS Developer"), ("Node", "NodeJS Developer"), ("Go", "Golang Developer"),
+                            ("Python", "Python3 Developer"), ("SDE", "SDE2"), ("Software Engineer", "Software Engineer2"),
+                            ("Software Engineer", "Software Engineer_Backend"), ("Team Lead", "Team Leader"),
+                            ("Engineer", "Engineering Manager")):
+            self.assertTrue(title_matches(title, role), title)
+        for role, title in (("Java", "JavaScript Developer"), ("Go", "Google Ads Manager"), ("Engineer", "Bioengineer")):
+            self.assertFalse(title_matches(title, role), title)
+        for text, skill in (("Apply at jobs.example.net/apply", ".NET"), ("info@acme.net", ".NET"),
+                            ("a candidate who excels", "Excel"), ("reacts quickly", "React")):
+            self.assertFalse(mentions(text, skill), text)
+        for text, skill in (("C# and .NET", ".NET"), ("ADO.NET", ".NET"), ("microservices", "Microservice"),
+                            ("data pipelines", "Data pipeline"), ("Python3.11", "Python")):
+            self.assertTrue(mentions(text, skill), text)
+        for skill in ("REST API", "HTML", "CSS", ".NET"):
+            self.assertTrue(mentions("Build REST APIs with HTML5, CSS3 and ASP.NET Core", skill), skill)
+        for text, skill in (("its team", "IT"), ("Rs 500", "R"), ("High standards", "RDS"), ("JavaScript", "Java"), ("C++", "C"), ("Good", "Go")):
             self.assertFalse(mentions(text, skill), skill)
 
     def test_invalid_profile(self):
@@ -164,6 +248,8 @@ class SearchTests(unittest.TestCase):
         item = {"id": 1, "title": "Engineer", "location": {"name": "London"},
                 "absolute_url": "https://example.org/one", "content": "Python"}
         provider = lambda board: {"jobs": [item, {**item, "id": 2, "active": False}]}
+        with db:
+            save_record(db, cipher, "resume-registry", {"claims": [{"id": "E01", "status": "needs_review"}]})
         initial = search(db, cipher, config, provider)
         self.assertEqual(len(initial["jobs"]), 1)
         job = initial["jobs"][0]
@@ -172,6 +258,9 @@ class SearchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             confirm_review(db, cipher, initial["id"], job["id"], snapshot_hash=job["snapshot_hash"],
                            confirmations={}, evidence_note="Candidate attestation")
+        with self.assertRaisesRegex(ValueError, "Unknown evidence"):
+            confirm_review(db, cipher, initial["id"], job["id"], snapshot_hash=job["snapshot_hash"],
+                           confirmations=dict.fromkeys(REVIEW_CHECKS, True), evidence_ids=["E01"])
         confirm_review(db, cipher, initial["id"], job["id"], snapshot_hash=job["snapshot_hash"],
                        confirmations=dict.fromkeys(REVIEW_CHECKS, True), evidence_note="Candidate attestation")
         qualified = search(db, cipher, config, provider)

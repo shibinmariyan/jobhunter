@@ -13,13 +13,22 @@ from urllib.error import HTTPError, URLError
 
 from career_import import latest, history_match
 from job_providers import (ATS, FEEDS, LABELS, MAX_LOOKUPS, BudgetExhausted, CredentialsRequired,
-                           LookupBudget, endpoint, fetch, listing_rows, title_matches)
+                           LocationRequired, LookupBudget, endpoint, fetch, listing_rows, title_matches)
 from resume_location import countries
 from xml.etree.ElementTree import ParseError
 from source_fetch import fetch_sources
 from sources import canonical, digest, now
 
 TARGET_NEW_PURSUE = 10
+US_STATES = frozenset("""al ak az ar ca co ct de dc fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm
+    ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy alabama alaska arizona arkansas california colorado
+    connecticut delaware florida hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland
+    massachusetts michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma oregon pennsylvania
+    tennessee texas utah vermont virginia washington wisconsin wyoming""".split()) | {
+    "new hampshire", "new jersey", "new mexico", "new york", "north carolina", "north dakota", "rhode island",
+    "south carolina", "south dakota", "west virginia"}
+# US towns that share a country's name. Other countries may be listed before a state: "Remote, Canada, Texas".
+US_TOWNS = frozenset(("angola", "cuba", "greece", "jamaica", "jordan", "lebanon", "malta", "mexico", "palestine", "peru"))
 REVIEW_CHECKS = frozenset({"employer_identity", "technical_fit", "practical_fit",
                            "work_authorization", "risk_reviewed"})
 EVIDENCE_KINDS = ("resume", "resume-registry", "career-bank", "evidence",
@@ -35,6 +44,10 @@ class TextExtractor(HTMLParser):
 
     def handle_data(self, data):
         self.parts.append(data)
+
+
+class SourcesUnreachable(Exception):
+    """No job source could be contacted, which usually means this computer is offline."""
 
 
 def plain_text(value):
@@ -60,6 +73,8 @@ def profile(roles, locations, skills, boards, exclusions, *, region=None, feeds=
                                              for values in (roles, locations, skills, exclusions))
     if not roles or not (boards or feeds) or len(boards) + len(feeds) > MAX_LOOKUPS:
         raise ValueError("Specify at least one role and one source")
+    if any(len(role) > 120 for role in roles):
+        raise ValueError("Job titles must be at most 120 characters")
     if any(feed not in FEEDS for feed in feeds) or len(set(feeds)) != len(feeds):
         raise ValueError("Invalid or duplicate feeds")
     region = region or {}
@@ -123,20 +138,48 @@ def contains(text, term):
 
 def mentions(text, term):
     """Match a whole term, so RDS is not found in "standards" or C in "C++"."""
-    return bool(re.search(r"(?<![\w+#])" + re.escape(term) + r"(?![\w+#])", text, re.I))
+    start = r"(?<![\w+#])"
+    if not re.match(r"\w", term):
+        # ".NET" follows a letter in "ASP.NET", but also in "example.net".
+        start = r"(?:(?<!\w)|(?<=\bASP)|(?<=\bADO)|(?<=\bVB))"
+    word, end = term.split()[-1], ""
+    if len(term) > 2 and word[-1].isalpha():
+        # Listings also write "HTML5" and "APIs". A plural of a short word is often a verb: "excels", "reacts".
+        plural = "s|" if word.isupper() or word != term or len(word) > 7 else ""
+        end = rf"(?:{plural}\d+(?:\.\d+)*)?"
+    return bool(re.search(start + re.escape(term) + end + r"(?![\w+#])", text, re.I))
 
 
 def job_countries(job):
     """Return {code: name} for countries the listing names outright; never guess from a city or state."""
+    names = {code: name for name, code in countries().values()}
+    if job.get("country_code") in names:
+        return {job["country_code"]: names[job["country_code"]]}
     found = {}
-    for part in re.split(r"[,;/|()•·]|\s[-–—]\s", job.get("location", "") + ";" + job.get("eligibility", "")):
-        part = re.sub(r"\b(?:remote|hybrid|on-?site|only|within|based in|in)\b", " ", part, flags=re.I)
-        part = " ".join(part.split()).strip(" .-–—:").casefold()
-        # Georgia may be the US state.
-        if part in countries() and part != "georgia":
-            name, code = countries()[part]
-            found[code] = name
+    for place in re.split(r"[;/|()•·]|\s[-–—]\s", job.get("location", "") + ";" + job.get("eligibility", "")):
+        parts = [without(r"remote|hybrid|on-?site|only|anywhere", part) for part in place.split(",")]
+        for part, following in zip(parts, parts[1:] + [""]):
+            # "NH 03766" and "NH or remote" are still New Hampshire, and "IN" is Indiana.
+            state = re.sub(r"\s+(?:\d{5}(?:-\d{4})?|or|(?:or|and)\s.*)$", "", following) in US_STATES
+            part = without(r"within|based in|in", part)
+            # "Trinidad and Tobago" is one country, "US or Canada" is two.
+            whole = country_named(part)
+            for name, code in filter(None, [whole] if whole else map(country_named, re.split(r"\s+(?:or|and)\s+|\s*&\s*", part))):
+                # Lebanon, NH is a US town. "Malta, MT" repeats the country's own code.
+                if part not in US_TOWNS or not state or following == code:
+                    found[code] = name
     return found
+
+
+def without(words, text):
+    return " ".join(re.sub(rf"\b(?:{words})\b", " ", text, flags=re.I).split()).strip(" .-–—:").casefold()
+
+
+def country_named(text):
+    """Return (name, code) when the whole text is a country's name."""
+    text = re.sub(r"^the\s+", "", text).replace(" and ", " & ")
+    # Georgia may be the US state.
+    return None if text == "georgia" else countries().get(text) or countries().get(text.replace(".", ""))
 
 
 def visa_questions(job, config):
@@ -311,7 +354,7 @@ def confirm_review(db, cipher, run_id, job_id, *, snapshot_hash, confirmations,
             raise ValueError("Evidence changed; search again before reviewing")
         registry = latest(db, cipher, "resume-registry") or {}
         bank = latest(db, cipher, "career-bank") or {}
-        allowed_ids = {claim.get("id") for claim in registry.get("claims", [])}
+        allowed_ids = {claim.get("id") for claim in registry.get("claims", []) if claim.get("status") != "needs_review"}
         allowed_ids.update(claim.get("ID") for claim in bank.get("claims", []))
         if any(item not in allowed_ids for item in evidence_ids):
             raise ValueError("Unknown evidence ID")
@@ -367,7 +410,7 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
     boards = config["boards"] + [{"provider": feed, "slug": "", "employer": LABELS[feed],
                                   "region": config.get("region", {}), "roles": config["roles"]}
                                  for feed in config.get("feeds", [])]
-    checked_at = now()
+    checked_at, unreachable = now(), 0
     # Injected fixture adapters stand in for one provider lookup and run one by one.
     fetched = None
     if provider_fetch is fetch:
@@ -394,14 +437,18 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
         except CredentialsRequired:
             source["status"] = "Credentials required"
             continue
+        except LocationRequired:
+            source["status"] = "Location required"
+            continue
         except BudgetExhausted:
             source["status"] = "Not checked (lookup budget)"
             continue
         except HTTPError as error:
             source["status"] = f"HTTP {error.code}"
             continue
-        except (URLError, socket.timeout, ValueError, KeyError, TypeError, AttributeError, OSError, ParseError):
+        except (URLError, socket.timeout, ValueError, KeyError, TypeError, AttributeError, OSError, ParseError) as error:
             source["status"] = "Unavailable"
+            unreachable += isinstance(error, OSError)
             continue
         finally:
             source["lookups"] = budget.used - before
@@ -431,7 +478,8 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
                         same["requisition_keys"].append(list(key))
                     by_requisition[key] = same
                 continue
-            job["snapshot_hash"] = stable_hash(job)
+            # The location already holds the country code; leaving it out keeps earlier reviews valid.
+            job["snapshot_hash"] = stable_hash({key: value for key, value in job.items() if key != "country_code"})
             job["aliases"] = [job["url"]]
             job["identities"] = [job["id"]]
             job["requisition_keys"] = [list(key) for key in keys]
@@ -439,6 +487,10 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
             for key in keys:
                 by_requisition[key] = job
             matches.append(job)
+    skipped = {"Excluded", "Credentials required", "Location required", "Not checked (lookup budget)"}
+    if discovery_only and unreachable and unreachable == sum(source["status"] not in skipped for source in coverage):
+        # An empty report would replace the last results.
+        raise SourcesUnreachable("Could not reach any job source.")
     with db:
         db.execute("BEGIN IMMEDIATE")
         if commit_guard:

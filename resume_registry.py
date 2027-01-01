@@ -68,14 +68,28 @@ def build(directory):
     return sources, registry
 
 
-def import_collection(db, key, directory, mapping, commit=None, *, submit=False):
+def import_collection(db, key, directory, mapping, commit=None, *, submit=False, kept=()):
+    """Import a collection. Kept claims were verified in an earlier import of the same file content.
+
+    Text extraction may have changed since, so a kept quote that is no longer found needs review.
+    """
     files, registry = build(directory)
     by_name = {entry["filename"]: entry for entry in registry}
+
+    def cited(item):
+        return [chunk for chunk in by_name[item["source"]]["excerpts"]
+                if " ".join(item["quote"].split()) in " ".join(chunk["text"].split())]
     claims = []
+    for claim in kept:
+        matches = cited(claim)
+        if len(matches) != 1:
+            claim = {**claim, "status": "needs_review"}
+        elif claim.get("status") == "needs_review" or claim.get("location") != matches[0]["location"]:
+            claim = {**claim, "location": matches[0]["location"], "status": "resume_reported"}
+        claims.append(claim)
     for item in mapping["claims"]:
         entry = by_name[item["source"]]
-        matches = [chunk for chunk in entry["excerpts"]
-                   if " ".join(item["quote"].split()) in " ".join(chunk["text"].split())]
+        matches = cited(item)
         if len(matches) != 1:
             raise ValueError("Claim citation missing or ambiguous: " + item["id"])
         claims.append({**item, "source_sha256": entry["sha256"],
@@ -108,6 +122,7 @@ def import_collection(db, key, directory, mapping, commit=None, *, submit=False)
         token = hmac.digest(key, json.dumps([versions, [(k, h) for k, h, _ in records]]).encode(),
                             "sha256").hex()
         preview = {"preview": token, "files": len(files), "claims": len(claims),
+                   "needs_review": sum(claim.get("status") == "needs_review" for claim in claims),
                    "variants": list(variants), "resume_location": resume_location({"sources": registry}),
                    "new_records": sum((k,h) not in versions for k,h,_ in records)}
         if submit or commit is not None:

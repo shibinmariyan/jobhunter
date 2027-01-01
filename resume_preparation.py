@@ -133,7 +133,7 @@ def source_lines(db, cipher, registry, entry):
             or claim.get("status", "").casefold() in {"retracted", "invalid", "withdrawn"}
         ):
             raise ValueError("Selected résumé contains retracted evidence")
-        if claim.get("source_sha256") != entry["sha256"]:
+        if claim.get("source_sha256") != entry["sha256"] or claim.get("status") == "needs_review":
             continue
         if len(matching) != 1 or matching[0]["location"] != claim["location"]:
             raise ValueError("Evidence citation differs from the archived original")

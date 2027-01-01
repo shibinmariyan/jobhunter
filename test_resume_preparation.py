@@ -7,9 +7,10 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 from docx import Document
 
+from career_import import latest
 from live_search import save_record
-from resume_preparation import choose_variant, prepare, select_source, validate_packet
-from resume_registry import import_collection
+from resume_preparation import choose_variant, prepare, select_source, source_lines, validate_packet
+from resume_registry import extract, import_collection
 from sources import connect
 
 
@@ -120,6 +121,24 @@ class ResumePreparationTests(unittest.TestCase):
                 actual = [p.text for p in Document(Path(packet["directory"]) / "resume.docx").paragraphs]
                 self.assertEqual(actual, self.lines[variant])
                 self.assertEqual(validate_packet(self.db, self.cipher, self.root, packet["id"])["status"], "DRAFT")
+
+    def test_evidence_needing_review_is_not_used(self):
+        def reread(path, data):
+            return [{**chunk, "text": chunk["text"].replace("React dashboards", "Re act dashboards")}
+                    for chunk in extract(path, data)]
+        registry = latest(self.db, self.cipher, "resume-registry")
+        mapping = {"claims": [], "variants": self.mapping["variants"], "review_questions": []}
+        with patch("resume_registry.extract", side_effect=reread), patch("resume_preparation.extract", side_effect=reread):
+            result = import_collection(self.db, self.key, self.sources, mapping, submit=True, kept=registry["claims"])
+            self.assertEqual(result["needs_review"], 1)
+            registry = latest(self.db, self.cipher, "resume-registry")
+            self.assertEqual({claim["id"]: claim["status"] for claim in registry["claims"]},
+                             {"E01": "needs_review", "E02": "resume_reported"})
+            # The document can still be prepared, without the quote.
+            entry = next(source for source in registry["sources"] if source["filename"] == "engineering.docx")
+            lines, claims = source_lines(self.db, self.cipher, registry, entry)
+            self.assertTrue(lines)
+            self.assertEqual(claims, [])
 
     def test_closed_job_and_retracted_claim(self):
         with self.assertRaises(ValueError):
