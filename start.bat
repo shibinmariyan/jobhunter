@@ -1,7 +1,9 @@
 @echo off
 cd /d "%~dp0"
-if not exist ".venv\Scripts\python.exe" (
-    py -m venv .venv
+rem Check for a working pip, not just the folder: an interrupted setup leaves a broken .venv.
+.venv\Scripts\python.exe -m pip --version >nul 2>&1
+if errorlevel 1 (
+    py -m venv --clear .venv
     if errorlevel 1 goto failed
 )
 .venv\Scripts\python.exe -m pip install -r requirements.txt
