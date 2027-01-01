@@ -587,53 +587,183 @@
         overflow-wrap: anywhere;
       }
       .resume {
-        border-top: 1px solid var(--line);
-        padding: 16px 0;
         overflow-wrap: anywhere;
       }
-      .resume:first-child {
-        border-top: 0;
-        padding-top: 0;
-      }
-      .resume .row {
+      .resume-top {
+        display: flex;
         flex-wrap: wrap;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px 28px;
       }
-      .resume h3 {
-        margin: 0;
+      .resume-who {
+        flex: 1 1 380px;
+        min-width: 0;
       }
-      .resume a {
-        color: var(--accent-deep);
+      .resume-who h2 {
+        margin: 0 0 4px;
+        font-size: 24px;
+        letter-spacing: -0.6px;
+      }
+      .resume-who p {
+        margin: 0 0 4px;
+        color: var(--muted);
+      }
+      .resume .actions a {
+        padding: 12px 20px;
+        border: 1px solid #b9d6fe50;
+        border-radius: 100px;
         font-weight: 600;
+        text-decoration: none;
       }
-      .resume details {
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .chips li {
+        padding: 4px 11px;
+        border: 1px solid #c6e4ff33;
+        border-radius: 100px;
+        background: #b7d7ff14;
+        color: #e4f1ff;
+        font-size: 12.5px;
+      }
+      .resume-who .chips {
+        margin-top: 12px;
+      }
+      .resume-who .resume-source {
+        margin-top: 12px;
+      }
+      .resume-warning {
+        margin: 14px 0 0;
+        padding: 10px 15px;
+        border: 1px solid #ffd99a4d;
+        border-radius: 14px;
+        background: #ffcf7a14;
+        color: #ffe7bd;
+        font-size: 12.5px;
+      }
+      .resume-body {
+        display: grid;
+        grid-template-columns: 210px minmax(0, 1fr);
+        gap: 34px;
+        margin-top: 24px;
+        padding-top: 24px;
         border-top: 1px solid var(--line);
       }
-      .resume summary {
-        padding: 11px 0;
-        color: #f0f5ff;
+      .tabs {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .tabs button {
+        padding: 10px 15px;
+        border: 1px solid transparent;
+        border-radius: 14px;
+        background: transparent;
+        color: var(--muted);
         font-weight: 600;
-        cursor: pointer;
+        text-align: left;
+        transition:
+          background 150ms ease,
+          color 150ms ease;
       }
-      .resume ul,
-      .resume dl {
-        margin: 0 0 12px;
-      }
-      .resume ul {
-        padding-left: 20px;
-      }
-      .resume li {
-        margin-bottom: 5px;
-      }
-      .resume dt {
-        margin-top: 8px;
+      .tabs button:hover {
+        background: #c7e2ff12;
         color: #f0f5ff;
+      }
+      .tabs button[aria-selected="true"] {
+        border-color: #b9d6fe50;
+        background: #b9d6fe26;
+        color: #f0f5ff;
+      }
+      .files-tabs {
+        flex-flow: row wrap;
+        margin-bottom: 20px;
+      }
+      .resume-panel {
+        min-width: 0;
+        max-width: 78ch;
+        color: #d5e1f4;
+        line-height: 1.65;
+      }
+      .resume-panel h3 {
+        margin: 0 0 14px;
+        color: #f0f5ff;
+        font-size: 17px;
+      }
+      .resume-panel h4,
+      .resume-panel h5 {
+        margin: 0;
+        color: #f0f5ff;
+        font-size: 14.5px;
         font-weight: 600;
       }
-      .resume dd {
-        margin: 2px 0 0;
+      .resume-panel h5 {
+        margin: 18px 0 6px;
+        font-size: 13.5px;
       }
-      .resume details p {
-        margin: 0 0 8px;
+      .resume-panel p {
+        margin: 0 0 10px;
+      }
+      .resume-panel ul:not(.chips) {
+        margin: 8px 0 14px;
+        padding-left: 18px;
+      }
+      .resume-panel ul:not(.chips) li {
+        margin-bottom: 7px;
+      }
+      .resume-panel li::marker {
+        color: #b5e9ff99;
+      }
+      .skill-group {
+        margin-bottom: 18px;
+      }
+      .skill-group h4 {
+        margin-bottom: 8px;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .job-entry {
+        position: relative;
+        padding: 0 0 20px 24px;
+        border-left: 1px solid #c6e4ff38;
+      }
+      .job-entry:last-child {
+        padding-bottom: 0;
+      }
+      .job-entry::before {
+        content: "";
+        position: absolute;
+        top: 6px;
+        left: -5px;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+      .job-entry header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 2px 18px;
+        margin: 0;
+      }
+      .job-entry time {
+        color: var(--accent);
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+      .job-entry .place {
+        color: var(--muted);
+      }
+      .job-entry .skill-group {
+        margin: 10px 0 12px;
       }
       .upload {
         border: 1px dashed #b4d9f68c;
@@ -643,18 +773,15 @@
         text-align: center;
         margin-bottom: 16px;
       }
-      .upload input {
-        max-width: 100%;
+      .upload.over {
+        border-color: var(--accent);
+        background: #b5e9ff1f;
       }
-      .upload input::file-selector-button {
-        font: inherit;
-        color: #e7f7ff;
-        background: #b7d7ff25;
-        border: 1px solid #c6e4ff50;
-        border-radius: 100px;
-        padding: 10px 13px;
-        margin-right: 10px;
-        cursor: pointer;
+      .upload .actions {
+        justify-content: center;
+      }
+      #resume-list:not(:empty) + .upload {
+        margin-top: 24px;
       }
       .notice {
         position: fixed;
@@ -990,20 +1117,17 @@
         animation: sweep 1.5s ease-in-out infinite;
       }
       /* Browsers without ::details-content simply open instantly. */
-      .job details,
-      .resume details {
+      .job details {
         interpolate-size: allow-keywords;
       }
-      .job details::details-content,
-      .resume details::details-content {
+      .job details::details-content {
         height: 0;
         overflow: clip;
         transition:
           height 240ms var(--ease-out),
           content-visibility 240ms allow-discrete;
       }
-      .job details[open]::details-content,
-      .resume details[open]::details-content {
+      .job details[open]::details-content {
         height: auto;
       }
       @media (max-width: 920px) {
@@ -1026,6 +1150,20 @@
         }
       }
       @media (max-width: 720px) {
+        .resume-body {
+          grid-template-columns: 1fr;
+          gap: 20px;
+        }
+        .resume-body .tabs {
+          flex-direction: row;
+          overflow-x: auto;
+          scrollbar-width: none;
+          margin: 0 -20px;
+          padding: 0 20px 6px;
+        }
+        .tabs button {
+          flex-shrink: 0;
+        }
         .app {
           padding: 12px 14px 32px;
         }
@@ -1221,35 +1359,30 @@
             </div>
           </header>
           <div class="card">
-            <h2>Add résumé files</h2>
-            <div class="upload">
-              <p><strong>Select one or more PDF or DOCX documents</strong></p>
+            <h2 id="resume-empty">Add your résumé</h2>
+            <div id="resume-list"></div>
+            <div id="upload-panel" class="upload">
+              <p><strong>Drop a PDF or Word file here</strong></p>
               <p class="muted">
-                Up to 12 MB per file. Files are saved in your local resume/
-                folder.
+                Up to 12 MB each. The same file name replaces a résumé; a
+                different name adds another one.
               </p>
-              <input id="files" type="file" multiple accept=".pdf,.docx" />
+              <input
+                id="files"
+                type="file"
+                multiple
+                accept=".pdf,.docx"
+                aria-label="Résumé files"
+                hidden
+              />
+              <div class="actions">
+                <button id="upload" class="primary">Choose files</button
+                ><button id="scan" class="secondary">
+                  Import from resume/ folder
+                </button>
+              </div>
+              <p id="resume-folder" class="hint" style="margin: 14px 0 0"></p>
             </div>
-            <div class="actions">
-              <button id="upload" class="primary">Upload and import</button
-              ><button id="scan" class="secondary">
-                Import from resume/ folder
-              </button>
-            </div>
-            <p class="hint" style="margin-top: 12px">
-              Uploading a file with the same name replaces that résumé. A
-              different name adds another one. Earlier versions stay in your
-              private archive but are no longer used.
-            </p>
-          </div>
-          <div class="card">
-            <h2>Your résumés</h2>
-            <p class="hint">
-              This is all the text Job Hunter read from each file. If something
-              is missing here, Job Hunter cannot see it.
-            </p>
-            <div id="resume-list" class="muted">No résumés imported.</div>
-            <p id="resume-folder" class="hint"></p>
           </div>
           <form id="profile-settings" class="fields">
             <div class="card">
@@ -1951,53 +2084,247 @@
         rise(row);
         row.querySelector("select").focus();
       };
-      function resumeItems(items) {
-        const nodes = [];
-        for (const item of items) {
-          const tag = { bullet: "ul", row: "dl" }[item.type];
-          if (!tag) {
-            nodes.push(element("p", item.text));
+      const YEARS = /\b(?:19|20)\d\d\b|\bpresent\b|\btill date\b/i;
+      const DATE_LINE =
+        /^\(?(?:[A-Za-z]{3,9}\.? ?)?(?:19|20)\d\d\s*[-–—].{0,20}$/;
+      const SKILLS = /skill|competenc|expertise|technolog/i;
+      const CONTACT =
+        /@|(?:\+?\d[\d\s().-]{7,}\d)|(?:https?:\/\/|www\.)|\b[\w-]+\.(?:com|dev|io|in|net|org|me)\b|linkedin|github/i;
+      function chips(values) {
+        const list = element("ul", null, "chips");
+        list.append(...values.map((value) => element("li", value)));
+        return list;
+      }
+      // Short comma-separated lists become tags; commas in brackets do not split.
+      function listValues(value) {
+        const parts = value
+          .split(/[,;](?![^()]*\))/)
+          .map((part) => part.trim())
+          .filter(Boolean);
+        return parts.length > 1 &&
+          parts.every((part) => part.split(/\s+/).length <= 7)
+          ? parts
+          : null;
+      }
+      function labelledItem(label, value) {
+        const group = element("div", null, "skill-group"),
+          values = listValues(value);
+        group.append(
+          element("h4", label),
+          values ? chips(values) : element("p", value),
+        );
+        return group;
+      }
+      // Styles what it recognizes and shows everything else as plain text.
+      function resumeItems(section) {
+        const root = element("div"),
+          skills = SKILLS.test(section.title),
+          items = section.items;
+        let box = root;
+        function entry(title, dates, place) {
+          box = element("div", null, "job-entry");
+          const header = element("header");
+          header.append(element("h4", title), element("time", dates));
+          box.append(header);
+          if (place) box.append(element("p", place, "place"));
+          root.append(box);
+        }
+        for (let i = 0; i < items.length; i++) {
+          const { type, text: value, label } = items[i],
+            next = items[i + 1];
+          if (type === "bullet") {
+            let list = box.lastElementChild;
+            if (list?.localName !== "ul" || list.className)
+              box.append((list = element("ul")));
+            list.append(element("li", value));
             continue;
           }
-          let list = nodes.at(-1);
-          if (list?.localName !== tag) nodes.push((list = element(tag)));
-          if (tag === "ul") list.append(element("li", item.text));
-          else
-            list.append(element("dt", item.label), element("dd", item.text));
+          if (type === "row") {
+            if (!skills && YEARS.test(value)) {
+              const place =
+                next?.type === "text" && !/^[\w ]{2,20}: /.test(next.text);
+              entry(label, value, place && next.text);
+              if (place) i++;
+            } else box.append(labelledItem(label, value));
+            continue;
+          }
+          const pair = value.match(/^([^:]{2,45}): (.+)$/);
+          if (!skills && DATE_LINE.test(value) && next?.type === "text") {
+            entry(next.text, value);
+            i++;
+          } else if (pair && (skills || listValues(pair[2])))
+            box.append(labelledItem(pair[1], pair[2]));
+          else if (
+            next?.type === "bullet" &&
+            value.length < 110 &&
+            !/[.!?]$/.test(value)
+          )
+            box.append(element("h5", value));
+          else box.append(element("p", value));
         }
-        return nodes;
+        return root;
       }
-      function resumeCard(resume) {
-        const card = element("article", null, "resume"),
-          row = element("div", null, "row"),
+      // Arrow keys move between tabs, as in any other tab list.
+      function tabList(names, label, cls, vertical, onSelect) {
+        const list = element("div", null, "tabs " + cls),
+          tabs = names.map((name) => element("button", name));
+        list.setAttribute("role", "tablist");
+        list.setAttribute("aria-label", label);
+        if (vertical) list.setAttribute("aria-orientation", "vertical");
+        function select(index, focus) {
+          tabs.forEach((tab, i) => {
+            tab.setAttribute("aria-selected", i === index);
+            tab.tabIndex = i === index ? 0 : -1;
+          });
+          if (focus) tabs[index].focus();
+          // On small screens the list scrolls sideways; keep the choice in view.
+          list.scrollTo({ left: tabs[index].offsetLeft - list.offsetLeft - 20 });
+          onSelect(index, tabs[index]);
+        }
+        tabs.forEach((tab, index) => {
+          tab.type = "button";
+          tab.setAttribute("role", "tab");
+          tab.onclick = () => select(index);
+          tab.onkeydown = (event) => {
+            const step = {
+              ArrowDown: 1,
+              ArrowRight: 1,
+              ArrowUp: -1,
+              ArrowLeft: -1,
+            }[event.key];
+            if (!step) return;
+            event.preventDefault();
+            select((index + step + tabs.length) % tabs.length, true);
+          };
+        });
+        list.append(...tabs);
+        return { list, select };
+      }
+      // "PROFESSIONAL SUMMARY" reads better as "Professional summary".
+      function sectionTitle(title) {
+        if (title !== title.toUpperCase()) return title;
+        const words = title
+          .split(" ")
+          .map((word) => (/^(AI|IT|UI|UX|ML)$/.test(word) ? word : word.toLowerCase()));
+        words[0] = words[0][0].toUpperCase() + words[0].slice(1);
+        return words.join(" ");
+      }
+      function resumeHeader(resume, contact) {
+        const top = element("div", null, "resume-top"),
+          who = element("div", null, "resume-who"),
+          actions = element("div", null, "actions"),
+          [name, ...rest] = contact.map((item) =>
+            [item.label, item.text].filter(Boolean).join(" · "),
+          ),
+          details = [];
+        who.append(element("h2", name || resume.filename));
+        for (const line of rest) {
+          if (!CONTACT.test(line)) {
+            who.append(element("p", line));
+            continue;
+          }
+          details.push(...line.split(/\s+[|·•]\s+|\s{2,}/).filter(Boolean));
+        }
+        if (details.length) who.append(chips(details));
+        const found = resume.location.region,
           link = element(
             "a",
             /\.pdf$/i.test(resume.filename)
               ? "View original"
               : "Download original",
-          );
+            "secondary",
+          ),
+          add = element("button", "Add or replace", "secondary");
+        who.append(
+          element(
+            "p",
+            "Detected location: " + regionText(found) + " · " + resume.filename,
+            "hint resume-source",
+          ),
+        );
         link.href = "/api/resumes/" + resume.sha256;
         link.target = "_blank";
         link.rel = "noopener";
-        row.append(element("h3", resume.filename), link);
-        card.append(
-          row,
+        add.type = "button";
+        add.setAttribute("aria-controls", "upload-panel");
+        add.setAttribute("aria-expanded", !$("upload-panel").hidden);
+        add.onclick = () => {
+          setHidden($("upload-panel"), !$("upload-panel").hidden);
+          add.setAttribute("aria-expanded", !$("upload-panel").hidden);
+        };
+        actions.append(link, add);
+        top.append(who, actions);
+        const all = contact.map((item) => item.text).join(" "),
+          missing = [
+            [/@/, "email address"],
+            [/\+?\d[\d\s().-]{7,}\d/, "phone number"],
+            [found.country ? /^/ : /$^/, "location"],
+          ]
+            .filter(([pattern]) => !pattern.test(all))
+            .map(([, what]) => what);
+        if (!missing.length) return [top];
+        return [
+          top,
           element(
             "p",
-            "Detected location: " + regionText(resume.location.region),
-            "hint",
+            "Not found at the top of this résumé: " +
+              missing.join(", ") +
+              ". Employers may miss it too.",
+            "resume-warning",
           ),
+        ];
+      }
+      function resumeCard(resume) {
+        const card = element("article", null, "resume"),
+          contact =
+            resume.sections[0]?.title === "Name and contact"
+              ? resume.sections[0].items
+              : [],
+          shown = resume.sections.slice(contact.length ? 1 : 0);
+        card.append(...resumeHeader(resume, contact));
+        if (!shown.length) return card;
+        const body = element("div", null, "resume-body"),
+          panel = element("div", null, "resume-panel");
+        panel.id = "resume-panel";
+        panel.setAttribute("role", "tabpanel");
+        panel.tabIndex = 0;
+        const { list, select } = tabList(
+          shown.map((section) => sectionTitle(section.title)),
+          "Résumé sections",
+          "",
+          true,
+          (index, tab) => {
+            tab.id ||= "resume-tab-" + index;
+            tab.setAttribute("aria-controls", panel.id);
+            panel.setAttribute("aria-labelledby", tab.id);
+            panel.replaceChildren(
+              element("h3", sectionTitle(shown[index].title)),
+              resumeItems(shown[index]),
+            );
+            rise(panel);
+          },
         );
-        resume.sections.forEach((section, index) => {
-          const details = element("details");
-          details.open = index === 0;
-          details.append(
-            element("summary", section.title),
-            ...resumeItems(section.items),
-          );
-          card.append(details);
-        });
+        body.append(list, panel);
+        card.append(body);
+        select(0);
         return card;
+      }
+      function showResumes(resumes) {
+        const view = element("div");
+        const pick = (index) => view.replaceChildren(resumeCard(resumes[index]));
+        if (resumes.length === 1) {
+          pick(0);
+          return [view];
+        }
+        const { list, select } = tabList(
+          resumes.map((resume) => resume.filename),
+          "Résumés",
+          "files-tabs",
+          false,
+          pick,
+        );
+        select(0);
+        return [list, view];
       }
       // Fetched only when the active résumés change, so open sections stay open.
       async function renderResumes() {
@@ -2005,8 +2332,10 @@
         if (key === resumeRenderKey) return;
         resumeRenderKey = key;
         const list = $("resume-list");
+        $("resume-empty").hidden = !!state.resumes.length;
+        $("upload-panel").hidden = !!state.resumes.length;
         if (!state.resumes.length) {
-          list.textContent = "No résumés imported.";
+          list.replaceChildren();
           return;
         }
         try {
@@ -2014,9 +2343,10 @@
           const data = await response.json();
           if (!response.ok) throw Error(data.error);
           if (key === resumeRenderKey)
-            list.replaceChildren(...data.resumes.map(resumeCard));
+            list.replaceChildren(...showResumes(data.resumes));
         } catch {
           if (key !== resumeRenderKey) return;
+          $("upload-panel").hidden = false;
           list.replaceChildren(
             ...state.resumes.map((r) => element("div", r.filename, "file")),
             element(
@@ -2498,10 +2828,11 @@
         showAll = !showAll;
         renderJobs();
       };
-      $("upload").onclick = async () => {
+      async function uploadFiles(files) {
+        if (!files.length) return;
         try {
-          const files = [...$("files").files];
-          if (!files.length) throw Error("Select a PDF or DOCX first.");
+          if (files.some((f) => !/\.(pdf|docx)$/i.test(f.name)))
+            throw Error("Choose PDF or Word (.docx) files.");
           if (
             files.some((f) => f.size > 12000000) ||
             files.reduce((a, f) => a + f.size, 0) > 45000000
@@ -2523,11 +2854,21 @@
             ),
           );
           await action("/api/resumes", { files: encoded }, $("upload"));
-          $("files").value = "";
         } catch (error) {
           notice(error.message, true);
         }
+      }
+      $("upload").onclick = () => $("files").click();
+      $("files").onchange = async () => {
+        await uploadFiles([...$("files").files]);
+        $("files").value = "";
       };
+      for (const type of ["dragover", "dragleave", "drop"])
+        $("upload-panel").addEventListener(type, (event) => {
+          event.preventDefault();
+          $("upload-panel").classList.toggle("over", type === "dragover");
+          if (type === "drop") uploadFiles([...event.dataTransfer.files]);
+        });
       async function poll() {
         try {
           await refresh();
