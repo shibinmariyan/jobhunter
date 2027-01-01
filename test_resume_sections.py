@@ -35,6 +35,24 @@ class ResumeSectionsTests(unittest.TestCase):
                  for word in part.split()]
         self.assertEqual(shown, " ".join(pages).replace("●", "").replace("\u200b", "").split())
 
+    def test_capital_headings_contact_lines_and_split_words(self):
+        long_line = "Delivered production systems in healthcare and finance, and supported them after go-"
+        page = ("EXAMPLE CANDIDATE\n" + "Engineer and Architect with a long headline that fills the whole line | Cloud and Data\n"
+                "me@example.org | +91 90000 00000\nPROFESSIONAL SUMMARY\n" + long_line + "\nlive.\n"
+                "CAREER HIGHLIGHTS\n● Won an award.\nTECHNICAL SKILLS\n"
+                "Presales: Requirements discovery, business analysis, estimation, prototyping, client demos\n"
+                "Methodologies: Agile, Scrum")
+        result = sections([{"location": "page 1", "text": page}])
+        self.assertEqual([section["title"] for section in result],
+                         ["Name and contact", "PROFESSIONAL SUMMARY", "CAREER HIGHLIGHTS", "TECHNICAL SKILLS"])
+        self.assertEqual(len(result[0]["items"]), 3)
+        self.assertTrue(result[1]["items"][0]["text"].endswith("after go-live."))
+        self.assertEqual(result[3]["items"][1]["text"], "Methodologies: Agile, Scrum")
+
+    def test_capitals_are_not_headings_in_an_ordinary_resume(self):
+        result = sections([{"location": "page 1", "text": "Asha Example\nExperience\nACME LABS\n● Built tools."}])
+        self.assertEqual([section["title"] for section in result], ["Name and contact", "Experience"])
+
     def test_docx_paragraphs_stay_separate_and_unknown_headings_are_kept(self):
         result = sections([{"location": f"paragraph {i}", "text": text}
                            for i, text in enumerate(["Hackathons", "x" * 120, "Won first place"], 1)])

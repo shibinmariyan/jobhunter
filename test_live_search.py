@@ -187,7 +187,16 @@ class SearchTests(unittest.TestCase):
         config = profile(["Engineer"], [], [], ["lever:retry:Retry", "lever:denied:Denied"], [])
         transient = HTTPError("https://api.lever.co", 503, "Unavailable", {"Retry-After": "0"}, None)
         denied = HTTPError("https://api.lever.co", 403, "Forbidden", {}, None)
-        with patch("job_providers.request_data", side_effect=[transient, [], denied]) as mock, patch("job_providers.time.sleep"):
+        # Sources are checked in parallel, so answer by address and not by call order.
+        answers = {"retry": [transient, []], "denied": [denied]}
+
+        def respond(url, **_):
+            answer = answers[url.split("/postings/")[1].split("?")[0]].pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with patch("job_providers.request_data", side_effect=respond) as mock, patch("job_providers.time.sleep"):
             report = search(db, cipher, config, max_lookups=4)
         self.assertEqual(mock.call_count, 3)
         self.assertEqual(report["budget"]["used"], 3)
