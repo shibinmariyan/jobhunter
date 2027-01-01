@@ -1700,11 +1700,20 @@
           (still ? "Resume" : "Pause") + " background motion",
         );
       }
-      setStill(localStorage.getItem("still") === "1");
+      // Reading storage throws in a browser that blocks site data.
+      try {
+        setStill(localStorage.getItem("still") === "1");
+      } catch {
+        setStill(false);
+      }
       $("motion-toggle").onclick = () => {
         const still = !document.documentElement.classList.contains("still");
-        localStorage.setItem("still", still ? "1" : "0");
         setStill(still);
+        try {
+          localStorage.setItem("still", still ? "1" : "0");
+        } catch {
+          // The choice lasts until the page closes.
+        }
       };
       document.addEventListener(
         "pointermove",

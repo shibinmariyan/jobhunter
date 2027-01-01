@@ -31,6 +31,15 @@ class ResumeSuggestionsTests(unittest.TestCase):
                 "Director of Engineering": None, "worked as an engineer": None, "Example Technologies": None}.items():
             self.assertEqual(job_title(text), expected, text)
 
+    def test_skills_in_columns_include_the_first(self):
+        def found(*lines):
+            return suggest(registry("Example Candidate\nSkills\n" + "\n".join(lines)))["skills"]
+        self.assertEqual(found("Java       Spring       Hibernate", "Python       Django"),
+                         ["Java", "Spring", "Hibernate", "Python", "Django"])
+        self.assertEqual(found("Java       Spring       Hibernate", "Tools      Git, Docker"),
+                         ["Java", "Spring", "Hibernate", "Git", "Docker"])
+        self.assertEqual(found("Category       Technologies", "Frontend       React"), ["React"])
+
     def test_skill_groups_and_empty_input(self):
         self.assertEqual(skills("Languages: Python, C++ and Go, C#"), ["Python", "C#"])
         for empty in (None, {}, registry("Example Candidate")):

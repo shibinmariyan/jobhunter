@@ -68,10 +68,11 @@ def build(directory):
     return sources, registry
 
 
-def import_collection(db, key, directory, mapping, commit=None, *, submit=False):
+def import_collection(db, key, directory, mapping, commit=None, *, submit=False, kept=()):
+    """Import a collection. Kept claims were verified earlier against files that have not changed."""
     files, registry = build(directory)
     by_name = {entry["filename"]: entry for entry in registry}
-    claims = []
+    claims = list(kept)
     for item in mapping["claims"]:
         entry = by_name[item["source"]]
         matches = [chunk for chunk in entry["excerpts"]

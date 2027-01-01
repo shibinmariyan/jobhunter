@@ -242,6 +242,16 @@ class DashboardTests(unittest.TestCase):
             before = registry()
             app.action("/api/resumes", {"files": []})
             self.assertEqual(registry(), before)
+            # An identical copy does not displace the cited file, and a later change in text extraction does not block imports.
+            (folder / "one_copy.docx").write_bytes((folder / "one.docx").read_bytes())
+            with patch("resume_registry.extract", return_value=[{"location": "paragraph 1", "text": "Read differently"}]):
+                app.action("/api/resumes", {"files": []})
+            self.assertEqual(registry()["claims"], before["claims"])
+            # Evidence follows a renamed résumé.
+            (folder / "one_copy.docx").unlink()
+            (folder / "one.docx").rename(folder / "renamed.docx")
+            app.action("/api/resumes", {"files": []})
+            self.assertEqual([claim["source"] for claim in registry()["claims"]], ["renamed.docx", "two.docx"])
             # Evidence goes only with the résumé it cites.
             (folder / "two.docx").unlink()
             app.action("/api/resumes", {"files": []})
@@ -330,6 +340,44 @@ class DashboardTests(unittest.TestCase):
                 self.assertTrue(app.start_due(later))
                 wait(app)
                 self.assertEqual(keys(app), expected + [later.strftime("discovery:cron:%Y-%m-%dT09:00")])
+
+            def last(app):
+                with app.archive() as (_, db, _cipher, _key):
+                    return db.execute("SELECT state,error,attempt FROM worker_run ORDER BY created DESC").fetchone()
+
+            def set_run(app, **values):
+                with app.archive() as (_, db, _cipher, _key), db:
+                    for key, value in values.items():
+                        db.execute(f"UPDATE worker_run SET {key}=? WHERE created=(SELECT max(created) FROM worker_run)", (value,))
+
+            # Offline: the last results stay, and the same search runs once a source answers.
+            later += timedelta(days=1)
+            report = app.state()["report"]
+            with patch("worker.live_search.search", side_effect=live_search.SourcesUnreachable):
+                self.assertTrue(app.start_due(later))
+                wait(app)
+                self.assertEqual(last(app), ("failed", "sources_unreachable", 1))
+                self.assertEqual(app.state()["report"], report)
+                self.assertIn("last results are kept", app.message)
+                # It waits before trying again, and being offline for long does not use up the search.
+                set_run(app, updated=later.isoformat(), attempt=20)
+                self.assertFalse(app.start_due(later + timedelta(minutes=59)))
+            with patch("worker.live_search.search", side_effect=offline_search):
+                self.assertTrue(app.start_due(later + timedelta(minutes=61)))
+                wait(app)
+                self.assertEqual(last(app)[0], "complete")
+                # A search whose process was killed resumes after a restart, up to the attempt limit.
+                later += timedelta(days=1)
+                self.assertTrue(app.start_due(later))
+                wait(app)
+                set_run(app, state="running", attempt=dashboard_server.MAX_ATTEMPTS)
+                self.assertFalse(start().start_due(later))
+                set_run(app, attempt=1)
+                app = start()
+                self.assertTrue(app.start_due(later))
+                wait(app)
+                self.assertEqual(last(app), ("complete", None, 2))
+                self.assertFalse(app.start_due(later))
 
     def test_schedule_validation(self):
         with self.assertRaises(ValueError):

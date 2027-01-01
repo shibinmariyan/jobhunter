@@ -80,7 +80,7 @@ You can set up recurring discovery sessions from **Configuration → Scheduled s
 
 The number of openings is your target for new matches, subject to the vacancies available from your selected sources. Use **Show all** on the Overview page to see matches beyond your session target.
 
-Scheduled searches run while the Job Hunter server is running, with your computer awake and online. If Job Hunter was stopped or your computer was asleep at the scheduled time, the latest missed search runs once, a few seconds after Job Hunter is running again. Earlier missed searches are skipped, and so are times before you last saved your configuration. You can close the browser and reopen it whenever you want to review the results. **Search history** shows completed manual and scheduled sessions.
+Scheduled searches run while the Job Hunter server is running, with your computer awake and online. If Job Hunter was stopped or your computer was asleep at the scheduled time, the latest missed search runs once, a few seconds after Job Hunter is running again. Earlier missed searches are skipped, and so are times before you last saved your configuration. A scheduled search that was cut off or failed is tried again, up to three attempts. If no job source can be reached, for example because you are offline, your last results are kept and the search keeps retrying, at most an hour apart. You can close the browser and reopen it whenever you want to review the results. **Search history** shows completed manual and scheduled sessions.
 
 ## Where Job Hunter searches
 

@@ -6,6 +6,8 @@ from resume_sections import sections
 SKILL_SECTION = re.compile(r"\b(?:skills|competenc(?:y|ies)|expertise)\b", re.I)
 WORK_SECTION = re.compile(r"\b(?:experience|employment|work history|responsibilities)\b", re.I)
 SOFT_SKILLS = re.compile(r"\b(?:soft|personal|interpersonal) skills\b", re.I)
+TABLE_HEADING = re.compile(r"category|type|area", re.I)
+LISTED = re.compile(r"[,;|•·]")
 PARENTHESES = re.compile(r"\([^()]*\)")
 MAX_ROLES, MAX_SKILLS, MAX_SKILL_WORDS = 8, 80, 3
 
@@ -76,9 +78,17 @@ def suggest(registry):
         for index, section in enumerate(sections(source.get("excerpts", []))):
             title, items = section["title"], section["items"]
             if SKILL_SECTION.search(title) and not SOFT_SKILLS.search(title):
+                rows = [item for item in items if item["type"] == "row"]
+                # Without lists or a heading row, the columns are all skills rather than groups of them.
+                grid = bool(rows) and not any(LISTED.search(item["text"]) or TABLE_HEADING.fullmatch(item["label"])
+                                              for item in rows)
                 for position, item in enumerate(items):
+                    label = item.get("label", "")
+                    columns = re.search(r"\s{2,}", item["text"]) and not LISTED.search(item["text"])
+                    if label and not label.endswith(":") and not TABLE_HEADING.fullmatch(label) and (grid or columns):
+                        abilities += skills(label)
                     # Skip a table's heading row, such as "Category | Technologies".
-                    if not (position == 0 and re.fullmatch(r"category|type|area", item.get("label", ""), re.I)):
+                    if not (position == 0 and TABLE_HEADING.fullmatch(label)):
                         abilities += skills(item["text"])
             elif WORK_SECTION.search(title) or (index == 0 and title == "Name and contact"):
                 for item in items:

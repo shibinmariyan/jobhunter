@@ -6,8 +6,8 @@ from urllib.error import HTTPError, URLError
 
 from cryptography.fernet import Fernet
 
-from live_search import (REVIEW_CHECKS, all_records, confirm_review, dashboard, mentions, profile,
-                         save_record, search, title_matches, visa_questions)
+from live_search import (REVIEW_CHECKS, SourcesUnreachable, all_records, confirm_review, dashboard, job_countries,
+                         listing_rows, mentions, profile, save_record, search, title_matches, visa_questions)
 from sources import connect
 
 
@@ -100,13 +100,59 @@ class SearchTests(unittest.TestCase):
         for location in ("San Francisco, CA", "Atlanta, Georgia", "Newark, New Jersey", "Unknown"):
             self.assertIn("does not name its country. If it is United States or United Kingdom", asked(location)[0])
 
+    def test_listing_countries(self):
+        def codes(location, **fields):
+            return sorted(job_countries({"location": location, **fields}))
+        for location, expected in {
+                "Amsterdam, The Netherlands": ["nl"], "United States of America": ["us"], "Remote - U.S.": ["us"],
+                "US or Canada": ["ca", "us"], "Hong Kong": ["hk"], "Istanbul, Turkey": ["tr"], "London, England": ["gb"],
+                "Trinidad and Tobago": ["tt"], "Mexico City, Mexico": ["mx"],
+                # US towns named after countries, and countries followed by what looks like a state.
+                "Lebanon, NH": [], "Jordan, MN": [], "Peru, Indiana": [], "Lebanon, NH, United States": ["us"],
+                "US, CA, Santa Clara": ["us"], "Toronto, Canada, CA": ["ca"], "Toronto, Canada, New York, NY": ["ca"]}.items():
+            self.assertEqual(codes(location), expected, location)
+        self.assertEqual(codes("Berlin, BE, de", country_code="de"), ["de"])
+        row = next(listing_rows({"provider": "smartrecruiters", "slug": "example", "employer": "Example"}, {"items": [
+            {"id": "1", "name": "Engineer", "location": {"city": "Berlin", "country": "de"}}]}))
+        self.assertEqual(row["country_code"], "de")
+
+    def test_unreachable_sources_do_not_replace_results(self):
+        config = profile(["Engineer"], [], [], ["lever:sample:Sample", "lever:other:Other"], [])
+
+        def fetcher(*errors):
+            results = iter(errors)
+
+            def fetch(_board):
+                error = next(results)
+                if error:
+                    raise error
+                return []
+            return fetch
+        with tempfile.TemporaryDirectory() as directory:
+            db, cipher = connect(Path(directory) / "archive.sqlite"), Fernet(Fernet.generate_key())
+            with self.assertRaises(SourcesUnreachable):
+                search(db, cipher, config, fetcher(URLError("offline"), TimeoutError()), discovery_only=True)
+            self.assertEqual(all_records(db, cipher, "live-search"), [])
+            # One answer is enough for a report, and a broken answer is not a connection problem.
+            for errors in ((URLError("offline"), None), (ValueError(), ValueError())):
+                search(db, cipher, config, fetcher(*errors), discovery_only=True)
+            self.assertEqual(len(all_records(db, cipher, "live-search")), 2)
+            db.close()
+
     def test_titles_and_skills_match_as_written_in_listings(self):
         for title in ("Senior Full-Stack Engineer", "Fullstack Engineer", "Full Stack Engineer II"):
             self.assertTrue(title_matches(title, "Full Stack Engineer"), title)
         self.assertFalse(title_matches("Backend Engineer", "Full Stack Engineer"))
         self.assertTrue(mentions("Runs on RDS, Node.js and C++.", "rds"))
         self.assertTrue(mentions("Runs on RDS, Node.js and C++.", "C++"))
-        for text, skill in (("High standards", "RDS"), ("JavaScript", "Java"), ("C++", "C"), ("Good", "Go")):
+        for role, title in (("SRE", "Sales Representative"), ("PM", "Shop Manager"), ("DBA", "Head of Brand Backoffice")):
+            self.assertFalse(title_matches(title, role), role)
+        for role, title in (("SRE", "Senior SRE (Remote)"), ("Fullstack Developer", "Full Stack Developers"),
+                            ("C++ Developer", "C++ Developer"), (".NET Developer", "ASP.NET Developer")):
+            self.assertTrue(title_matches(title, role), role)
+        for skill in ("REST API", "HTML", "CSS", ".NET"):
+            self.assertTrue(mentions("Build REST APIs with HTML5, CSS3 and ASP.NET Core", skill), skill)
+        for text, skill in (("its team", "IT"), ("Rs 500", "R"), ("High standards", "RDS"), ("JavaScript", "Java"), ("C++", "C"), ("Good", "Go")):
             self.assertFalse(mentions(text, skill), skill)
 
     def test_invalid_profile(self):

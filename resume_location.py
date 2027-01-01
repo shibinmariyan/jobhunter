@@ -17,6 +17,13 @@ def countries():
     for alias, canonical in {'USA': 'United States', 'U.S.A.': 'United States', 'US': 'United States',
                              'UK': 'United Kingdom', 'U.K.': 'United Kingdom', 'UAE': 'United Arab Emirates'}.items():
         names[alias.casefold()] = names[canonical.casefold()]
+    by_code = {code: (name, code) for name, code in names.values()}
+    for alias, code in {'United States of America': 'us', 'Great Britain': 'gb', 'England': 'gb', 'Scotland': 'gb',
+                        'Wales': 'gb', 'Northern Ireland': 'gb', 'Republic of Ireland': 'ie', 'Hong Kong': 'hk',
+                        'Macau': 'mo', 'Macao': 'mo', 'Turkey': 'tr', 'Türkiye': 'tr', 'Czech Republic': 'cz',
+                        'Korea': 'kr', 'Republic of Korea': 'kr', 'Russian Federation': 'ru', 'Viet Nam': 'vn',
+                        'Ivory Coast': 'ci', 'Myanmar': 'mm', 'Burma': 'mm', 'Palestine': 'ps'}.items():
+        names.setdefault(alias.casefold(), by_code[code])
     return names
 
 

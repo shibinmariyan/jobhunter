@@ -390,11 +390,13 @@ def run_prepare(db, cipher, root, *, timezone_name="UTC", scheduled_date=None,
         except LeaseLost:
             record = {"run_id": run_id, "state": "interrupted",
                       "exit_code": 20, "error": "lease_lost"}
-        except Exception:
+        except Exception as error:
             # A later resume can reuse a committed discovery report. Operational
             # detail remains private rather than logging untrusted exception text.
             try:
-                record = _finish(db, run_id, owner, "failed", "discovery_failed" if record["mode"] == "discovery" else "prepare_failed")
+                reason = ("sources_unreachable" if isinstance(error, live_search.SourcesUnreachable) else
+                          "discovery_failed" if record["mode"] == "discovery" else "prepare_failed")
+                record = _finish(db, run_id, owner, "failed", reason)
             except LeaseLost:
                 record = {"run_id": run_id, "state": "interrupted",
                           "exit_code": 20, "error": "lease_lost"}

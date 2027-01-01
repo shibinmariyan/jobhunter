@@ -19,8 +19,11 @@ LABELS = {'remoteok': 'Remote OK', 'wwr': 'We Work Remotely', 'himalayas': 'Hima
 
 def title_matches(title, role):
     """Match a role phrase however it is spaced: Full Stack, Full-Stack or Fullstack."""
-    title, role = (re.sub(r'[\s\-‐‑–]+', '', value).casefold() for value in (title, role))
-    return role in title
+    letters = re.sub(r'[\s\-‐‑–]+', '', role)
+    # Whole words only, or "SRE" is found in "Sales Representative".
+    start = r'(?<!\w)' if re.match(r'\w', letters) else ''
+    pattern = start + r'[\s\-‐‑–]*'.join(map(re.escape, letters)) + r's?(?!\w)'
+    return bool(letters and re.search(pattern, title, re.I))
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -266,7 +269,7 @@ def listing_rows(board, data):
             continue
         employer = board.get('employer', '')
         location, description, eligibility, posted, salary, remote = '', '', '', 'Unknown', 'Unknown', False
-        source_url, apply_url = '', ''
+        source_url, apply_url, country_code = '', '', ''
         if provider == 'greenhouse':
             if item.get('internal_job_id', True) is None:
                 continue
@@ -293,6 +296,7 @@ def listing_rows(board, data):
             loc = item.get('location') or {}
             location = joined(loc.get(key) for key in ('city', 'region', 'country'))
             remote, posted = loc.get('remote', False), item.get('releasedDate')
+            country_code = str(loc.get('country') or '').lower()
             sections = (item.get('jobAd') or {}).get('sections') or {}
             description = ' '.join(section.get('text', '') for section in sections.values() if isinstance(section, dict))
             apply_url = item.get('applyUrl')
@@ -365,5 +369,6 @@ def listing_rows(board, data):
                'requisition': item.get('requisition_id') or item.get('refNumber') or '',
                'remote': bool(remote), 'eligibility': eligibility, 'source': LABELS.get(provider, provider),
                'source_url': safe_url(source_url), 'apply_url': safe_url(apply_url),
+               **({'country_code': country_code} if country_code else {}),
                **({'work_type': work_type} if work_type else {}),
                **({'employment_type': employment_type} if employment_type else {})}

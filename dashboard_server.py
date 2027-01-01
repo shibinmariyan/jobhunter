@@ -30,6 +30,7 @@ from sources import digest
 
 DEFAULT_SCHEDULE = {"enabled": False, "frequency": "daily", "hour": 9, "minute": 0,
                     "weekday": 1, "timezone": "UTC", "target": 10}
+MAX_ATTEMPTS = 3
 
 
 
@@ -64,6 +65,15 @@ def due_slot(schedule, moment):
     if schedule["frequency"] == "weekly" and (local.weekday() + 1) % 7 != schedule["weekday"]:
         return None
     return "cron:" + moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+
+
+def done_or_waiting(run, moment):
+    """Whether a scheduled search needs no further attempt now, from its (state, error, attempt, updated)."""
+    state, error, attempt, updated = run
+    if state in {"complete", "partial"} or (attempt >= MAX_ATTEMPTS and error != "sources_unreachable"):
+        return True
+    # Wait longer after each attempt: 1, 2, 4 minutes, up to an hour. Being offline never uses up the search.
+    return moment < datetime.fromisoformat(updated) + timedelta(minutes=min(2 ** (attempt - 1), 60))
 
 
 def latest_slot(schedule, since, moment):
@@ -103,13 +113,16 @@ def require_current(data, saved):
 
 
 def kept_mapping(registry, directory):
-    """Keep imported evidence and preferences that still apply to the résumés in a directory."""
-    names = {digest(path.read_bytes()): path.name for path in sorted(directory.iterdir())}
-    return {"claims": [claim for claim in registry.get("claims", [])
-                       if names.get(claim["source_sha256"]) == claim["source"]],
-            "variants": {role: names[sha] for role, sha in registry.get("variants", {}).items() if sha in names},
-            "review_questions": registry.get("review_questions", []),
-            "profile_preferences": registry.get("profile_preferences", {})}
+    """Return the evidence claims, and the rest of the mapping, that still apply to the résumés in a directory."""
+    hashes = {path.name: digest(path.read_bytes()) for path in sorted(directory.iterdir())}
+    names = {sha: name for name, sha in hashes.items()}
+    # A claim follows its résumé's content, which may now have another filename.
+    claims = [claim if hashes.get(claim["source"]) == claim["source_sha256"] else
+              {**claim, "source": names[claim["source_sha256"]]}
+              for claim in registry.get("claims", []) if claim["source_sha256"] in names]
+    variants = {role: names[sha] for role, sha in registry.get("variants", {}).items() if sha in names}
+    return claims, {"claims": [], "variants": variants, "review_questions": registry.get("review_questions", []),
+                    "profile_preferences": registry.get("profile_preferences", {})}
 
 
 class ArchiveErrors:
@@ -193,8 +206,8 @@ class Dashboard:
                     raise ValueError("Each résumé must be under 12 MB.")
                 (staging / name).write_bytes(raw)
             with self.archive() as (_, db, cipher, key):
-                mapping = kept_mapping(latest(db, cipher, "resume-registry") or {}, staging)
-                result = import_collection(db, key, staging, mapping, submit=True)
+                claims, mapping = kept_mapping(latest(db, cipher, "resume-registry") or {}, staging)
+                result = import_collection(db, key, staging, mapping, submit=True, kept=claims)
             for name in names:
                 os.replace(staging / name, self.resume_dir / name)
         return f'Imported {result["files"]} résumé file(s). Review your current location and preferences in Profile.'
@@ -249,14 +262,18 @@ class Dashboard:
                 live_search.save_record(db, cipher, "dashboard-schedule", {"id": str(uuid.uuid4()), **schedule})
         return "Search and schedule settings saved."
 
-    def launch(self, slot=None):
+    def launch(self, slot=None, moment=None):
         if self.running:
             return False
         with self.archive() as (_, db, cipher, _key):
             worker.initialize(db)
-            if slot and db.execute("SELECT 1 FROM worker_run WHERE schedule_key IN (?,?)",
-                                   ("discovery:" + slot, "prepare:" + slot)).fetchone():
-                return False
+            if slot:
+                if db.execute("SELECT 1 FROM worker_run WHERE schedule_key=?", ("prepare:" + slot,)).fetchone():
+                    return False
+                run = db.execute("SELECT state,error,attempt,updated FROM worker_run WHERE schedule_key=?",
+                                 ("discovery:" + slot,)).fetchone()
+                if run and done_or_waiting(run, moment or datetime.now(timezone.utc)):
+                    return False
             # Another process, or one that was just stopped, holds the worker: the scheduler tries again.
             if slot and db.execute("SELECT 1 FROM worker_lease WHERE expires_at>?", (time.time(),)).fetchone():
                 return False
@@ -273,14 +290,16 @@ class Dashboard:
             with self.archive() as (root, db, cipher, _key):
                 result = worker.run_search(db, cipher, root, timezone_name=schedule["timezone"],
                                             supplementary=slot is None, schedule_slot=slot, target=schedule["target"])
-            self.message = "Search session " + result["state"] + "."
+            self.message = ("Could not reach any job source. Check your internet connection. Your last results are kept."
+                            if result.get("error") == "sources_unreachable" else
+                            "Search session " + result["state"] + ".")
         except Exception:
             self.message = "Search failed. Check your résumé, source settings and archive."
         finally:
             self.running = False
 
     def start_due(self, moment):
-        """Start the latest due search unless it already ran; older missed ones are skipped."""
+        """Start or resume the latest due search unless it finished; older missed ones are skipped."""
         with self.archive() as (_, db, cipher, _key):
             saved = db.execute("SELECT created FROM source WHERE kind='dashboard-schedule' "
                                "ORDER BY rowid DESC LIMIT 1").fetchone()
@@ -292,7 +311,7 @@ class Dashboard:
         if not slot:
             return False
         with self.lock:
-            return self.launch(slot)
+            return self.launch(slot, moment)
 
     def scheduler(self):
         while not self.stop.wait(5):
