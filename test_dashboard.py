@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import URLError
 
 from docx import Document
 
@@ -263,6 +264,54 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual([claim["id"] for claim in after["claims"]], ["one"])
             self.assertEqual(list(after["variants"]), ["first"])
             self.assertEqual(after["profile_preferences"], mapping["profile_preferences"])
+
+    def test_retry_waits_and_limit(self):
+        started = datetime(2027, 1, 5, 9, tzinfo=timezone.utc)
+
+        def ready(minutes, attempt, offline=0, state="failed"):
+            return not dashboard_server.done_or_waiting((state, attempt, started.isoformat(), offline),
+                                                        started + timedelta(minutes=minutes))
+        for attempt, offline, wait in ((1, 0, 1), (2, 0, 2), (3, 1, 4), (4, 4, 8), (40, 40, 60)):
+            self.assertFalse(ready(wait - .1, attempt, offline), attempt)
+            self.assertTrue(ready(wait, attempt, offline), attempt)
+        # Offline attempts do not count, but other failures after them do.
+        self.assertTrue(ready(600, 5, 3))
+        self.assertFalse(ready(600, 6, 3))
+        for state in ("complete", "partial"):
+            self.assertFalse(ready(600, 1, state=state))
+        self.assertTrue(ready(600, 1, state="running"))
+
+    def test_page_survives_blocked_storage(self):
+        page = Path(dashboard_server.__file__).with_name("dashboard.html").read_text(encoding="utf-8")
+        uses = page.split("localStorage.")
+        self.assertGreater(len(uses), 1)
+        for before in uses[:-1]:
+            self.assertRegex(before, r"try \{\s*[\w(]*$")
+
+    def test_command_line_search_offline(self):
+        previous = os.umask(0o077)
+        self.addCleanup(os.umask, previous)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            document = Document()
+            document.add_paragraph("Example Candidate")
+            document.add_paragraph("Pune, Maharashtra, India")
+            document.save(root / "cv.docx")
+
+            def run(*arguments):
+                with patch("sys.argv", ["job_hunter.py", "--data-dir", str(root / "archive"), *arguments]), \
+                        contextlib.redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()) as errors:
+                    try:
+                        job_hunter.main()
+                    except SystemExit as stop:
+                        return stop.code, errors.getvalue()
+                return 0, errors.getvalue()
+            self.assertEqual(run("onboard", str(root / "cv.docx"))[0], 0)
+            self.assertEqual(run("configure", "--role", "Engineer", "--board", "greenhouse:example:Example")[0], 0)
+            with patch("job_providers.request_data", side_effect=URLError("offline")):
+                code, message = run("search")
+            self.assertEqual(code, 2)
+            self.assertIn("Your last results are kept", message)
 
     def test_latest_slot(self):
         def at(*parts):

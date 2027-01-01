@@ -38,7 +38,17 @@ class ResumeSuggestionsTests(unittest.TestCase):
                          ["Java", "Spring", "Hibernate", "Python", "Django"])
         self.assertEqual(found("Java       Spring       Hibernate", "Tools      Git, Docker"),
                          ["Java", "Spring", "Hibernate", "Git", "Docker"])
+        self.assertEqual(found("Java       Spring       REST, SOAP"), ["Java", "Spring", "REST", "SOAP"])
+        self.assertEqual(found("Java       Spring", "AWS (S3, EC2)       Docker"), ["Java", "Spring", "AWS", "Docker"])
+
+    def test_group_names_are_not_skills(self):
+        def found(*lines):
+            return suggest(registry("Example Candidate\nSkills\n" + "\n".join(lines)))["skills"]
         self.assertEqual(found("Category       Technologies", "Frontend       React"), ["React"])
+        self.assertEqual(found("Domain       Technologies", "Payments       Stripe       Adyen"), ["Stripe", "Adyen"])
+        self.assertEqual(found("Frontend      React", "Backend       Django"), ["React", "Django"])
+        self.assertEqual(found("Languages     Python  Java", "Databases     MySQL  Redis"), ["Python", "Java", "MySQL", "Redis"])
+        self.assertEqual(found("Programming Languages     Python / Java", "Cloud      AWS"), ["Python / Java", "AWS"])
 
     def test_skill_groups_and_empty_input(self):
         self.assertEqual(skills("Languages: Python, C++ and Go, C#"), ["Python", "C#"])

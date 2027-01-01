@@ -108,7 +108,9 @@ class SearchTests(unittest.TestCase):
                 "US or Canada": ["ca", "us"], "Hong Kong": ["hk"], "Istanbul, Turkey": ["tr"], "London, England": ["gb"],
                 "Trinidad and Tobago": ["tt"], "Mexico City, Mexico": ["mx"],
                 # US towns named after countries, and countries followed by what looks like a state.
-                "Lebanon, NH": [], "Jordan, MN": [], "Peru, Indiana": [], "Lebanon, NH, United States": ["us"],
+                "Lebanon, NH": [], "Jordan, MN": [], "Peru, Indiana": [], "Lebanon, IN": [], "Lebanon, OR": [],
+                "Lebanon, NH 03766": [], "Lebanon, NH or Remote": [], "Jamaica, New York": [], "Beirut, Lebanon": ["lb"],
+                "Remote, Canada, California, New York": ["ca"], "Perth, Australia, WA": ["au"], "Remote in Malta": ["mt"], "Lebanon, NH, United States": ["us"],
                 "US, CA, Santa Clara": ["us"], "Toronto, Canada, CA": ["ca"], "Toronto, Canada, New York, NY": ["ca"]}.items():
             self.assertEqual(codes(location), expected, location)
         self.assertEqual(codes("Berlin, BE, de", country_code="de"), ["de"])
@@ -151,6 +153,14 @@ class SearchTests(unittest.TestCase):
             for errors in ((URLError("offline"), None), (ValueError(), ValueError())):
                 search(db, cipher, config, fetcher(*errors), discovery_only=True)
             self.assertEqual(len(all_records(db, cipher, "live-search")), 2)
+            # The same through the parallel fetch. Adzuna without a state is never contacted, so it does not count.
+            config = {**config, "feeds": ["adzuna"]}
+            with patch("job_providers.request_data", side_effect=URLError("offline")) as request, \
+                    patch.dict("os.environ", {"ADZUNA_APP_ID": "example", "ADZUNA_APP_KEY": "example"}):
+                with self.assertRaises(SourcesUnreachable):
+                    search(db, cipher, config, discovery_only=True)
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual(len(all_records(db, cipher, "live-search")), 2)
             db.close()
 
     def test_titles_and_skills_match_as_written_in_listings(self):
@@ -164,6 +174,20 @@ class SearchTests(unittest.TestCase):
         for role, title in (("SRE", "Senior SRE (Remote)"), ("Fullstack Developer", "Full Stack Developers"),
                             ("C++ Developer", "C++ Developer"), (".NET Developer", "ASP.NET Developer")):
             self.assertTrue(title_matches(title, role), role)
+        # Short roles take only known endings; longer ones may continue.
+        for role, title in (("React", "ReactJS Developer"), ("Node", "NodeJS Developer"), ("Go", "Golang Developer"),
+                            ("Python", "Python3 Developer"), ("SDE", "SDE2"), ("Software Engineer", "Software Engineer2"),
+                            ("Software Engineer", "Software Engineer_Backend"), ("Team Lead", "Team Leader"),
+                            ("Engineer", "Engineering Manager")):
+            self.assertTrue(title_matches(title, role), title)
+        for role, title in (("Java", "JavaScript Developer"), ("Go", "Google Ads Manager"), ("Engineer", "Bioengineer")):
+            self.assertFalse(title_matches(title, role), title)
+        for text, skill in (("Apply at jobs.example.net/apply", ".NET"), ("info@acme.net", ".NET"),
+                            ("a candidate who excels", "Excel"), ("reacts quickly", "React")):
+            self.assertFalse(mentions(text, skill), text)
+        for text, skill in (("C# and .NET", ".NET"), ("ADO.NET", ".NET"), ("microservices", "Microservice"),
+                            ("data pipelines", "Data pipeline"), ("Python3.11", "Python")):
+            self.assertTrue(mentions(text, skill), text)
         for skill in ("REST API", "HTML", "CSS", ".NET"):
             self.assertTrue(mentions("Build REST APIs with HTML5, CSS3 and ASP.NET Core", skill), skill)
         for text, skill in (("its team", "IT"), ("Rs 500", "R"), ("High standards", "RDS"), ("JavaScript", "Java"), ("C++", "C"), ("Good", "Go")):

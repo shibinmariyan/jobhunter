@@ -6,7 +6,13 @@ from resume_sections import sections
 SKILL_SECTION = re.compile(r"\b(?:skills|competenc(?:y|ies)|expertise)\b", re.I)
 WORK_SECTION = re.compile(r"\b(?:experience|employment|work history|responsibilities)\b", re.I)
 SOFT_SKILLS = re.compile(r"\b(?:soft|personal|interpersonal) skills\b", re.I)
-TABLE_HEADING = re.compile(r"category|type|area", re.I)
+TABLE_HEADING = re.compile(r"(?:skills? )?(?:categor(?:y|ies)|type|area|domain|group|field)(?: of \w+)?", re.I)
+# First columns that name a group of skills: "Backend", "Programming Languages", "Tools".
+GROUP = re.compile(r"(?:.*\b)?(?:languages?|databases?|tools?|frameworks?|librar(?:y|ies)|technolog(?:y|ies)|platforms?|"
+                   r"methodolog(?:y|ies)|systems|concepts|skills|services|utilities|protocols|servers|environments?)|"
+                   r"(?:front|back)[- ]?end(?: development)?|full[- ]?stack|cloud|dev ?ops|testing|web|mobile|data|design|security|"
+                   r"infrastructure|architecture|analytics|monitoring|storage|caching|messaging|management|"
+                   r"version control|ci/cd|others?|software|ides?|apis?|ai(?:/ml)?|machine learning", re.I)
 LISTED = re.compile(r"[,;|•·]")
 PARENTHESES = re.compile(r"\([^()]*\)")
 MAX_ROLES, MAX_SKILLS, MAX_SKILL_WORDS = 8, 80, 3
@@ -71,6 +77,25 @@ def skills(text):
     return found
 
 
+def skill_labels(items):
+    """Return each item's first column where it is a skill itself, or "" where it names a group of them."""
+    rows = [item for item in items if item["type"] == "row"]
+
+    def names_group(row):
+        return bool(row["label"].endswith(":") or GROUP.fullmatch(row["label"]) or TABLE_HEADING.fullmatch(row["label"]))
+
+    def values(row):
+        return PARENTHESES.sub(" ", row["text"]).strip()
+    named = sum(map(names_group, rows))
+    table = 2 * named > len(rows) or bool(rows and TABLE_HEADING.fullmatch(rows[0]["label"]))
+    # Two columns are ambiguous: "Frontend   React" or "Java   Spring". Any list or group name settles it.
+    pairs_are_groups = named or any(LISTED.search(values(row)) for row in rows)
+
+    def is_skill(row):
+        return not (table or names_group(row)) and (re.search(r"\s{2,}", values(row)) or not pairs_are_groups)
+    return [item["label"] if item["type"] == "row" and is_skill(item) else "" for item in items]
+
+
 def suggest(registry):
     """Return {"roles", "skills"}; an unusual layout gives short lists, never an error."""
     roles, abilities = [], []
@@ -78,17 +103,10 @@ def suggest(registry):
         for index, section in enumerate(sections(source.get("excerpts", []))):
             title, items = section["title"], section["items"]
             if SKILL_SECTION.search(title) and not SOFT_SKILLS.search(title):
-                rows = [item for item in items if item["type"] == "row"]
-                # Without lists or a heading row, the columns are all skills rather than groups of them.
-                grid = bool(rows) and not any(LISTED.search(item["text"]) or TABLE_HEADING.fullmatch(item["label"])
-                                              for item in rows)
-                for position, item in enumerate(items):
-                    label = item.get("label", "")
-                    columns = re.search(r"\s{2,}", item["text"]) and not LISTED.search(item["text"])
-                    if label and not label.endswith(":") and not TABLE_HEADING.fullmatch(label) and (grid or columns):
-                        abilities += skills(label)
+                for position, (item, label) in enumerate(zip(items, skill_labels(items))):
+                    abilities += skills(label)
                     # Skip a table's heading row, such as "Category | Technologies".
-                    if not (position == 0 and TABLE_HEADING.fullmatch(label)):
+                    if not (position == 0 and TABLE_HEADING.fullmatch(item.get("label", ""))):
                         abilities += skills(item["text"])
             elif WORK_SECTION.search(title) or (index == 0 and title == "Name and contact"):
                 for item in items:

@@ -22,9 +22,12 @@ LABELS = {'remoteok': 'Remote OK', 'wwr': 'We Work Remotely', 'himalayas': 'Hima
 def title_matches(title, role):
     """Match a role phrase however it is spaced: Full Stack, Full-Stack or Fullstack."""
     letters = re.sub(r'[\s\-‐‑–]+', '', role)
-    # Whole words only, or "SRE" is found in "Sales Representative".
-    start = r'(?<!\w)' if re.match(r'\w', letters) else ''
-    pattern = start + r'[\s\-‐‑–]*'.join(map(re.escape, letters)) + r's?(?!\w)'
+    # Start at a word, or "SRE" is found in "Sales Representative".
+    start = r'(?<![^\W_])' if re.match(r'\w', letters) else ''
+    # A longer role may continue, as in "ReactJS" or "Team Leader". A short one would also find
+    # other words, such as Java in "JavaScript", so it takes only these endings.
+    end = r'(?:s|js|lang|\d+)?(?![^\W_])' if len(letters) <= 4 else ''
+    pattern = start + r'[\s\-‐‑–]*'.join(map(re.escape, letters)) + end
     return bool(letters and re.search(pattern, title[:MAX_TITLE], re.I))
 
 
@@ -204,7 +207,7 @@ def fetch(board):
         region = board['region']
         code = region.get('country_code', '').lower()
         if not re.fullmatch('[a-z]{2}', code) or not region.get('state'):
-            raise ValueError('Adzuna requires country code and state')
+            raise LocationRequired('Adzuna requires country code and state')
         items, reasons = [], set()
         for role in board['roles'][:10]:
             for page in range(1, 3):
@@ -227,6 +230,10 @@ def fetch(board):
 
 
 class CredentialsRequired(ValueError):
+    pass
+
+
+class LocationRequired(ValueError):
     pass
 
 

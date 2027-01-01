@@ -13,21 +13,22 @@ from urllib.error import HTTPError, URLError
 
 from career_import import latest, history_match
 from job_providers import (ATS, FEEDS, LABELS, MAX_LOOKUPS, BudgetExhausted, CredentialsRequired,
-                           LookupBudget, endpoint, fetch, listing_rows, title_matches)
+                           LocationRequired, LookupBudget, endpoint, fetch, listing_rows, title_matches)
 from resume_location import countries
 from xml.etree.ElementTree import ParseError
 from source_fetch import fetch_sources
 from sources import canonical, digest, now
 
 TARGET_NEW_PURSUE = 10
-# New York and Washington are left out: they are also cities, listed after other locations.
 US_STATES = frozenset("""al ak az ar ca co ct de dc fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm
     ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy alabama alaska arizona arkansas california colorado
     connecticut delaware florida hawaii idaho illinois indiana iowa kansas kentucky louisiana maine maryland
     massachusetts michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma oregon pennsylvania
-    tennessee texas utah vermont virginia wisconsin wyoming""".split()) | {
-    "new hampshire", "new jersey", "new mexico", "north carolina", "north dakota", "rhode island",
+    tennessee texas utah vermont virginia washington wisconsin wyoming""".split()) | {
+    "new hampshire", "new jersey", "new mexico", "new york", "north carolina", "north dakota", "rhode island",
     "south carolina", "south dakota", "west virginia"}
+# US towns that share a country's name. Other countries may be listed before a state: "Remote, Canada, Texas".
+US_TOWNS = frozenset(("angola", "cuba", "greece", "jamaica", "jordan", "lebanon", "malta", "mexico", "palestine", "peru"))
 REVIEW_CHECKS = frozenset({"employer_identity", "technical_fit", "practical_fit",
                            "work_authorization", "risk_reviewed"})
 EVIDENCE_KINDS = ("resume", "resume-registry", "career-bank", "evidence",
@@ -137,10 +138,15 @@ def contains(text, term):
 
 def mentions(text, term):
     """Match a whole term, so RDS is not found in "standards" or C in "C++"."""
-    # ".NET" follows a letter in "ASP.NET".
-    start = r"(?<![\w+#])" if re.match(r"\w", term) else ""
-    # Listings also write "APIs" and "HTML5". Shorter terms would match other words, such as IT in "its".
-    end = r"(?:s|\d+(?:\.\d+)*)?" if len(term) > 2 and term[-1].isalpha() else ""
+    start = r"(?<![\w+#])"
+    if not re.match(r"\w", term):
+        # ".NET" follows a letter in "ASP.NET", but also in "example.net".
+        start = r"(?:(?<!\w)|(?<=\bASP)|(?<=\bADO)|(?<=\bVB))"
+    word, end = term.split()[-1], ""
+    if len(term) > 2 and word[-1].isalpha():
+        # Listings also write "HTML5" and "APIs". A plural of a short word is often a verb: "excels", "reacts".
+        plural = "s|" if word.isupper() or word != term or len(word) > 7 else ""
+        end = rf"(?:{plural}\d+(?:\.\d+)*)?"
     return bool(re.search(start + re.escape(term) + end + r"(?![\w+#])", text, re.I))
 
 
@@ -151,16 +157,22 @@ def job_countries(job):
         return {job["country_code"]: names[job["country_code"]]}
     found = {}
     for place in re.split(r"[;/|()•·]|\s[-–—]\s", job.get("location", "") + ";" + job.get("eligibility", "")):
-        parts = [" ".join(re.sub(r"\b(?:remote|hybrid|on-?site|only|anywhere|within|based in|in)\b", " ", part, flags=re.I)
-                          .split()).strip(" .-–—:").casefold() for part in place.split(",")]
+        parts = [without(r"remote|hybrid|on-?site|only|anywhere", part) for part in place.split(",")]
         for part, following in zip(parts, parts[1:] + [""]):
+            # "NH 03766" and "NH or remote" are still New Hampshire, and "IN" is Indiana.
+            state = re.sub(r"\s+(?:\d{5}(?:-\d{4})?|or|(?:or|and)\s.*)$", "", following) in US_STATES
+            part = without(r"within|based in|in", part)
             # "Trinidad and Tobago" is one country, "US or Canada" is two.
             whole = country_named(part)
             for name, code in filter(None, [whole] if whole else map(country_named, re.split(r"\s+(?:or|and)\s+|\s*&\s*", part))):
-                # Lebanon, NH is a US town. "US, CA" is not, and "Canada, CA" repeats the country's own code.
-                if code == "us" or following == code or following not in US_STATES:
+                # Lebanon, NH is a US town. "Malta, MT" repeats the country's own code.
+                if part not in US_TOWNS or not state or following == code:
                     found[code] = name
     return found
+
+
+def without(words, text):
+    return " ".join(re.sub(rf"\b(?:{words})\b", " ", text, flags=re.I).split()).strip(" .-–—:").casefold()
 
 
 def country_named(text):
@@ -425,6 +437,9 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
         except CredentialsRequired:
             source["status"] = "Credentials required"
             continue
+        except LocationRequired:
+            source["status"] = "Location required"
+            continue
         except BudgetExhausted:
             source["status"] = "Not checked (lookup budget)"
             continue
@@ -472,7 +487,7 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
             for key in keys:
                 by_requisition[key] = job
             matches.append(job)
-    skipped = {"Excluded", "Credentials required", "Not checked (lookup budget)"}
+    skipped = {"Excluded", "Credentials required", "Location required", "Not checked (lookup budget)"}
     if discovery_only and unreachable and unreachable == sum(source["status"] not in skipped for source in coverage):
         # An empty report would replace the last results.
         raise SourcesUnreachable("Could not reach any job source.")
