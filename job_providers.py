@@ -335,6 +335,22 @@ def listing_rows(board, data):
             source_url, apply_url = 'https://www.adzuna.com/', url
         if not safe_url(url) or not isinstance(title, str):
             continue
+        workplace = item.get('workplaceType') or item.get('workplace_type') or item.get('workplace') or ''
+        workplace = str(workplace).lower().replace('-', '').replace('_', '').replace(' ', '')
+        work_type = {'remote': 'remote', 'hybrid': 'hybrid', 'onsite': 'onsite'}.get(workplace)
+        if not work_type:
+            if re.search(r'\bhybrid\b', location or '', re.I):
+                work_type = 'hybrid'
+            elif remote or re.search(r'\bremote\b', location or '', re.I):
+                work_type = 'remote'
+            elif re.search(r'\bon[- ]?site\b', location or '', re.I):
+                work_type = 'onsite'
+        employment = item.get('employmentType') or item.get('employment_type') or (item.get('categories') or {}).get('commitment') or item.get('typeOfEmployment') or ''
+        if isinstance(employment, dict):
+            employment = employment.get('label', '')
+        employment = str(employment).lower().replace('-', '').replace('_', '').replace(' ', '')
+        employment_type = {'fulltime': 'full_time', 'parttime': 'part_time', 'contract': 'contract',
+                           'contractor': 'contract', 'internship': 'internship', 'intern': 'internship'}.get(employment)
         yield {'id': f"{provider}:{board.get('slug', '')}:{item.get('id') or item.get('shortcode') or item.get('guid') or url}",
                'employer': employer, 'title': title, 'location': location or 'Unknown', 'url': url,
                'description': description, 'salary': salary, 'posted': posted or 'Unknown',
@@ -342,4 +358,6 @@ def listing_rows(board, data):
                'verified_open': provider in ATS and (provider != 'smartrecruiters' or bool(item.get('postingUrl'))),
                'requisition': item.get('requisition_id') or item.get('refNumber') or '',
                'remote': bool(remote), 'eligibility': eligibility, 'source': LABELS.get(provider, provider),
-               'source_url': safe_url(source_url), 'apply_url': safe_url(apply_url)}
+               'source_url': safe_url(source_url), 'apply_url': safe_url(apply_url),
+               **({'work_type': work_type} if work_type else {}),
+               **({'employment_type': employment_type} if employment_type else {})}

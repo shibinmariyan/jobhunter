@@ -13,10 +13,11 @@ The launcher creates a local Python environment, installs the dependencies and o
 
 ### Set up your job search
 
-1. Open **My résumés** and upload one or more PDF or DOCX files. You can also put the files in `resume/` and click **Import from resume/ folder**. Personal files in `resume/` and `docs/` are ignored by Git.
-2. Open **Configuration**. Review your résumé-derived country, state and city, enter target job titles and skills, and select job sources.
-3. Set the scheduling frequency (hourly, daily or weekly), local time zone, time and target number of qualified openings per session (1–50). Enable the scheduler and save the configuration.
-4. Open **Overview** to run a search, see matching openings and source coverage, review individual listings and record application progress. **Search history** shows past session outcomes.
+1. Open **Profile** and upload one or more PDF or DOCX files. You can also put the files in `resume/` and click **Import from resume/ folder**. Personal files in `resume/` and `docs/` are ignored by Git.
+2. In **Profile**, review your résumé-derived country, state and city, choose expected locations, work arrangements and employment types, and optionally enter current and expected annual CTC, currency and visa preferences. Save your profile.
+3. Open **Configuration** to enter target job titles and skills, and select job sources.
+4. Set the scheduling frequency (hourly, daily or weekly), local time zone, time and target number of qualified openings per session (1–50). Enable the scheduler and save the configuration.
+5. Open **Overview** to run a search, see matching openings and source coverage, review individual listings and record application progress. **Search history** shows past session outcomes.
 
 The scheduler uses the displayed cron expression and a durable per-minute run slot. Keep the Job Hunter server running at scheduled times. It continues searching when the browser is closed, provided the server process and computer remain running. The session target limits draft preparation and the default number of openings shown. All discovered matches remain available via **Show all**. Candidate-reviewed, reverified openings can qualify for draft preparation.
 
@@ -25,9 +26,11 @@ PDF résumé extraction requires Poppler's `pdftotext`; optional draft generatio
 ## What you can do in the dashboard
 
 - **Overview** — see matching jobs, opening verification, source coverage and candidate review details. Open the original listing and record application progress.
-- **My résumés** — upload or refresh local files and inspect the detected location.
-- **Configuration** — select employer boards and feeds, target roles and locations, and manage the recurring search schedule.
+- **Profile** — upload or refresh local résumés, review detected location, and manage target locations, work preferences, annual CTC and visa requirements.
+- **Configuration** — select employer boards and feeds, target roles and skills, and manage the recurring search schedule.
 - **Search history** — review the outcomes of manual and scheduled sessions.
+
+Work arrangement and employment type filters use information available in each listing. Unknown details remain eligible for review. Expected CTC and visa preferences inform the review questions. Current CTC and private visa notes stay in the local profile. Adzuna queries use the current country and state.
 
 Job Hunter supports public Greenhouse, Lever, Ashby, SmartRecruiters and Workable employer boards, plus selected remote feeds and credential-based regional search. Job Hunter stores your résumé and job history in an encrypted local archive. Review each employer and application yourself.
 

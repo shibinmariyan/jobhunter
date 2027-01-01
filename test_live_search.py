@@ -53,6 +53,33 @@ class SearchTests(unittest.TestCase):
             self.assertIn("Previously seen (1)", path.read_text())
         self.assertNotIn(b"example.org", db.execute("SELECT payload FROM source").fetchone()[0])
 
+    def test_candidate_preferences_filter_and_review(self):
+        db, cipher = connect(":memory:"), Fernet(Fernet.generate_key())
+        self.addCleanup(db.close)
+        config = profile(["Engineer"], ["Dubai"], [], ["lever:sample:Sample"], [],
+                         region={"country": "India", "state": "Maharashtra"}, include_remote=True)
+        config.update(work_types=["hybrid", "remote"], employment_types=["full_time"],
+                      include_current_region=False, expected_ctc=1800000, currency="INR",
+                      visa_option="sponsorship_required")
+        def provider(_board):
+            return [{"id": str(i), "text": "Engineer", "categories": {"location": location,
+                     "commitment": commitment}, "workplaceType": arrangement,
+                     "hostedUrl": f"https://example.org/{i}"}
+                    for i, (location, arrangement, commitment) in enumerate([
+                        ("Dubai", "hybrid", "Full-time"),
+                        ("Dubai", "on-site", "Full-time"),
+                        ("Dubai", "hybrid", "Part-time"),
+                        ("Maharashtra", "hybrid", "Full-time"),
+                        ("Remote", "remote", "Full-time"),
+                        ("Dubai", "", ""),
+                    ])]
+        result = search(db, cipher, config, provider)
+        self.assertEqual({job["url"] for job in result["jobs"]},
+                         {"https://example.org/0", "https://example.org/4", "https://example.org/5"})
+        questions = result["jobs"][0]["assessment"]["resolving_questions"]
+        self.assertTrue(any("1,800,000.00 INR" in question for question in questions))
+        self.assertTrue(any("visa sponsorship" in question for question in questions))
+
     def test_invalid_profile(self):
         with self.assertRaises(ValueError):
             profile(["  "], [], [], ["lever:sample:Sample"], [])

@@ -360,7 +360,7 @@
         <div class="brand"><span class="logo">JH</span>Job Hunter</div>
         <nav aria-label="Main navigation">
           <button data-page="overview" class="active">Overview</button
-          ><button data-page="resumes">My résumés</button
+          ><button data-page="profile">Profile</button
           ><button data-page="config">Configuration</button
           ><button data-page="history">Search history</button>
         </nav>
@@ -387,7 +387,7 @@
               Upload your PDF or DOCX to identify your current location and set
               up job discovery.
             </p>
-            <button class="primary" data-go="resumes">Add résumé</button>
+            <button class="primary" data-go="profile">Add résumé</button>
           </div>
           <div class="metrics">
             <div class="card metric">
@@ -425,13 +425,11 @@
             <div id="coverage" class="muted">No sources checked yet.</div>
           </div>
         </section>
-        <section id="resumes" hidden>
+        <section id="profile" hidden>
           <header>
             <div>
-              <h1>My résumés</h1>
-              <p class="muted">
-                Manage the résumé versions used for your job search.
-              </p>
+              <h1>Profile</h1>
+              <p class="muted">Manage your résumés and job preferences.</p>
             </div>
           </header>
           <div class="card">
@@ -459,20 +457,173 @@
             <h2>Imported résumés</h2>
             <div id="resume-list" class="muted">No résumés imported.</div>
           </div>
-          <div class="card">
-            <h2>Detected location</h2>
-            <p id="detected-location">—</p>
-            <button class="secondary" data-go="config">
-              Review configuration
-            </button>
-          </div>
+          <form id="profile-settings" class="fields">
+            <div class="card">
+              <h2>Location preferences</h2>
+              <p class="hint" id="detected-location"></p>
+              <div class="grid">
+                <label>Country<input id="country" /></label>
+                <label
+                  >Country code<input
+                    id="country_code"
+                    maxlength="2"
+                    placeholder="IN"
+                /></label>
+                <label>State / province<input id="state" /></label>
+                <label>City<input id="city" /></label>
+                <label
+                  >Expected locations<textarea
+                    id="locations"
+                    placeholder="Bengaluru&#10;Dubai&#10;Germany"
+                  ></textarea
+                  ><span class="hint"
+                    >One city, state or country per line.</span
+                  ></label
+                >
+              </div>
+              <label class="check"
+                ><input id="include_current_region" type="checkbox" /> Also
+                search my current region</label
+              >
+              <label class="check"
+                ><input id="all_locations" type="checkbox" /> Open to all
+                locations</label
+              >
+            </div>
+            <div class="card">
+              <h2>Work preferences</h2>
+              <h3>Work arrangement</h3>
+              <div class="grid">
+                <label class="check"
+                  ><input name="work_type" value="remote" type="checkbox" />
+                  Remote</label
+                >
+                <label class="check"
+                  ><input name="work_type" value="hybrid" type="checkbox" />
+                  Hybrid</label
+                >
+                <label class="check"
+                  ><input name="work_type" value="onsite" type="checkbox" />
+                  On-site</label
+                >
+              </div>
+              <h3 style="margin-top: 16px">Employment type</h3>
+              <div class="grid">
+                <label class="check"
+                  ><input
+                    name="employment_type"
+                    value="full_time"
+                    type="checkbox"
+                  />
+                  Full-time</label
+                >
+                <label class="check"
+                  ><input
+                    name="employment_type"
+                    value="part_time"
+                    type="checkbox"
+                  />
+                  Part-time</label
+                >
+                <label class="check"
+                  ><input
+                    name="employment_type"
+                    value="contract"
+                    type="checkbox"
+                  />
+                  Contract</label
+                >
+                <label class="check"
+                  ><input
+                    name="employment_type"
+                    value="internship"
+                    type="checkbox"
+                  />
+                  Internship</label
+                >
+              </div>
+              <p class="hint">
+                Listings with missing work type details remain available for
+                review.
+              </p>
+            </div>
+            <div class="card">
+              <h2>Compensation</h2>
+              <div class="grid">
+                <label
+                  >Currency<input
+                    id="currency"
+                    maxlength="3"
+                    placeholder="INR, USD, EUR"
+                /></label>
+                <label
+                  >Current annual CTC<input
+                    id="current_ctc"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    max="1000000000000"
+                    placeholder="Optional"
+                /></label>
+                <label
+                  >Expected annual CTC<input
+                    id="expected_ctc"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    max="1000000000000"
+                    placeholder="Optional"
+                /></label>
+              </div>
+              <p class="hint">
+                Enter annual amounts in currency units, for example 1800000 INR.
+                Current pay stays private.
+              </p>
+            </div>
+            <div class="card">
+              <h2>Visa and work authorization</h2>
+              <div class="grid">
+                <label
+                  >Visa preference<select id="visa_option">
+                    <option value="unspecified">No preference specified</option>
+                    <option value="authorized">
+                      Already authorized to work
+                    </option>
+                    <option value="sponsorship_required">
+                      Visa sponsorship required
+                    </option>
+                    <option value="sponsorship_preferred">
+                      Visa sponsorship preferred
+                    </option>
+                  </select></label
+                >
+                <label
+                  >Visa details<textarea
+                    id="visa_notes"
+                    maxlength="1000"
+                    placeholder="Optional countries, existing work permits or visa requirements"
+                  ></textarea>
+                </label>
+              </div>
+              <p class="hint">
+                Sponsorship and compensation are reviewed against available
+                listing details.
+              </p>
+            </div>
+            <div class="actions">
+              <button class="primary" type="submit">Save profile</button
+              ><button type="button" class="secondary" data-go="config">
+                Configure search
+              </button>
+            </div>
+          </form>
         </section>
         <section id="config" hidden>
           <header>
             <div>
               <h1>Configuration</h1>
               <p class="muted">
-                Personalize search sources, location and recurring sessions.
+                Personalize search sources, job titles and recurring sessions.
               </p>
             </div>
           </header>
@@ -495,42 +646,19 @@
                   ><span class="hint">One skill per line</span></label
                 >
               </div>
-              <h3 style="margin-top: 18px">Current location</h3>
-              <p class="hint" id="config-location">
-                Location is derived from your résumé.
+              <label
+                >Excluded employers<textarea
+                  id="exclusions"
+                  placeholder="One per line"
+                ></textarea>
+              </label>
+              <p class="hint">
+                Location, work type, compensation and visa preferences are
+                managed in your profile.
               </p>
-              <div class="grid">
-                <label
-                  >Country<input id="country" placeholder="Country" /></label
-                ><label
-                  >Country code<input
-                    id="country_code"
-                    maxlength="2"
-                    placeholder="in" /></label
-                ><label
-                  >State / province<input
-                    id="state"
-                    placeholder="State or province" /></label
-                ><label>City<input id="city" placeholder="City" /></label
-                ><label
-                  >Additional target locations<textarea
-                    id="locations"
-                    placeholder="One per line"
-                  ></textarea></label
-                ><label
-                  >Excluded employers<textarea
-                    id="exclusions"
-                    placeholder="One per line"
-                  ></textarea>
-                </label>
-              </div>
-              <label class="check"
-                ><input id="all_locations" type="checkbox" /> Search without a
-                regional restriction</label
-              ><label class="check"
-                ><input id="include_remote" type="checkbox" /> Include eligible
-                remote jobs</label
-              >
+              <button type="button" class="secondary" data-go="profile">
+                Edit profile
+              </button>
             </div>
             <div class="card">
               <h2>Job sources</h2>
@@ -685,6 +813,7 @@
       let state = null,
         showAll = false,
         formLoaded = false,
+        profileLoaded = false,
         busy = false,
         jobRenderKey = null,
         boards = [];
@@ -724,25 +853,41 @@
             .join(", ") || "Location not identified"
         );
       }
+      function renderProfile() {
+        const p = state.preferences;
+        for (const id of ["country", "country_code", "state", "city"])
+          $(id).value = p.region[id] || "";
+        $("locations").value = p.locations.join("\n");
+        for (const id of ["include_current_region", "all_locations"])
+          $(id).checked = p[id];
+        for (const id of [
+          "currency",
+          "current_ctc",
+          "expected_ctc",
+          "visa_option",
+          "visa_notes",
+        ])
+          $(id).value = p[id] ?? "";
+        for (const [name, values] of [
+          ["work_type", p.work_types],
+          ["employment_type", p.employment_types],
+        ])
+          document
+            .querySelectorAll(`[name=${name}]`)
+            .forEach((el) => (el.checked = values.includes(el.value)));
+        profileLoaded = true;
+      }
       function renderForm() {
         const p = state.profile || {},
           s = state.schedule;
         for (const [id, key] of [
           ["roles", "roles"],
           ["skills", "skills"],
-          ["locations", "locations"],
           ["exclusions", "excluded_employers"],
         ])
           $(id).value = (p[key] || []).join("\n");
         boards = (p.boards || []).map((b) => ({ ...b }));
         renderBoards();
-        for (const id of ["country", "country_code", "state", "city"])
-          $(id).value = (p.region || state.location.region || {})[id] || "";
-        $("all_locations").checked =
-          !!state.profile &&
-          !Object.keys(p.region || {}).length &&
-          !p.locations.length;
-        $("include_remote").checked = !!p.include_remote;
         document
           .querySelectorAll("[name=feed]")
           .forEach((e) => (e.checked = (p.feeds || []).includes(e.value)));
@@ -891,7 +1036,15 @@
           card.append(
             element(
               "p",
-              [j.salary, j.freshness, j.source].filter(Boolean).join(" · "),
+              [
+                j.work_type,
+                j.employment_type?.replaceAll("_", " "),
+                j.salary,
+                j.freshness,
+                j.source,
+              ]
+                .filter(Boolean)
+                .join(" · "),
               "muted",
             ),
           );
@@ -911,6 +1064,8 @@
               element("summary", "Review details"),
               element("p", j.assessment.reasons.join(" · ")),
             );
+            for (const question of j.assessment.resolving_questions || [])
+              details.append(element("p", question, "hint"));
             card.append(details);
           }
           const status = element("select");
@@ -1003,17 +1158,22 @@
       }
       function render() {
         if (!formLoaded) renderForm();
+        if (!profileLoaded) renderProfile();
         const r = state.report,
           s = state.schedule;
         const location = regionText(state.location.region);
         $("onboarding").hidden = !!state.resumes.length && !!state.profile;
         if (state.resumes.length && !state.profile) {
           $("onboarding").replaceChildren(
-            element("h2", "Complete your configuration"),
-            element("p", "Choose your target job titles and sources.", "muted"),
+            element("h2", "Complete your profile and configuration"),
+            element(
+              "p",
+              "Review your preferences, then choose target job titles and sources.",
+              "muted",
+            ),
           );
-          const button = element("button", "Configure search", "primary");
-          button.onclick = () => show("config");
+          const button = element("button", "Review profile", "primary");
+          button.onclick = () => show("profile");
           $("onboarding").append(button);
         }
         $("run").disabled =
@@ -1047,12 +1207,6 @@
             (state.location.status === "conflicting"
               ? " (conflicting résumé locations)"
               : ""),
-        );
-        text(
-          "config-location",
-          "Résumé location: " +
-            location +
-            ". Review or correct the fields below.",
         );
         $("resume-list").replaceChildren();
         if (!state.resumes.length)
@@ -1129,8 +1283,9 @@
           const result = await response.json();
           if (!response.ok) throw Error(result.error);
           notice(result.message);
-          if (path === "/api/config" || path === "/api/resumes")
-            formLoaded = false;
+          if (path === "/api/config") formLoaded = false;
+          if (path === "/api/profile" || path === "/api/resumes")
+            profileLoaded = false;
           await refresh();
         } catch (error) {
           notice(error.message, true);
@@ -1145,23 +1300,38 @@
           .map((s) => s.trim())
           .filter(Boolean);
       }
+      $("profile-settings").addEventListener("submit", (event) => {
+        event.preventDefault();
+        action("/api/profile", {
+          region: Object.fromEntries(
+            ["country", "country_code", "state", "city"].map((id) => [
+              id,
+              $(id).value,
+            ]),
+          ),
+          locations: lines("locations"),
+          include_current_region: $("include_current_region").checked,
+          all_locations: $("all_locations").checked,
+          work_types: [
+            ...document.querySelectorAll("[name=work_type]:checked"),
+          ].map((el) => el.value),
+          employment_types: [
+            ...document.querySelectorAll("[name=employment_type]:checked"),
+          ].map((el) => el.value),
+          currency: $("currency").value,
+          current_ctc: $("current_ctc").value,
+          expected_ctc: $("expected_ctc").value,
+          visa_option: $("visa_option").value,
+          visa_notes: $("visa_notes").value,
+        });
+      });
       $("settings").addEventListener("submit", (event) => {
         event.preventDefault();
-        const region = Object.fromEntries(
-          ["country", "country_code", "state", "city"].map((id) => [
-            id,
-            $(id).value,
-          ]),
-        );
         action("/api/config", {
           roles: lines("roles"),
           skills: lines("skills"),
-          locations: lines("locations"),
           exclusions: lines("exclusions"),
           boards: boards.map((b) => [b.provider, b.slug, b.employer].join(":")),
-          region,
-          all_locations: $("all_locations").checked,
-          include_remote: $("include_remote").checked,
           feeds: [...document.querySelectorAll("[name=feed]:checked")].map(
             (el) => el.value,
           ),

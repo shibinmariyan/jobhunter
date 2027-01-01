@@ -81,14 +81,14 @@ def location_matches(job, config):
     region = config.get("region") or {}
     explicit = config["locations"]
     location = job["location"]
-    if not region:
+    if not region and "work_types" not in config:
         return not explicit or location == "Unknown" or any(contains(location, term) for term in explicit)
-    remote = job.get("remote") or bool(re.search(r"\bremote\b", location, re.I))
+    remote = job.get("work_type") == "remote" if job.get("work_type") else (job.get("remote") or bool(re.search(r"\bremote\b", location, re.I)))
     if remote:
         if not config.get("include_remote"):
             return False
         eligibility = job.get("eligibility", "")
-        if not eligibility:
+        if not eligibility or not region:
             return True
         if any(contains(eligibility, word) for word in ("worldwide", "anywhere in the world", "unspecified", "global")):
             return True
@@ -98,9 +98,18 @@ def location_matches(job, config):
             return True
         return any(re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", eligibility, re.I)
                    for term in terms if term)
-    terms = explicit + [region.get("state"), region.get("city")]
-    if not any(terms):
-        terms = [region.get("country"), region.get("country_code")]
+    if config.get("all_locations"):
+        return True
+    terms = list(explicit)
+    if "work_types" not in config:
+        terms += [region.get("state"), region.get("city")]
+        if not any(terms):
+            terms = [region.get("country"), region.get("country_code")]
+    elif config.get("include_current_region", True):
+        current = [region.get("state"), region.get("city")]
+        terms += current if any(current) else [region.get("country"), region.get("country_code")]
+    if "work_types" in config and location == "Unknown":
+        return True
     return any(re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", location, re.I)
                for term in terms if term)
 
@@ -163,6 +172,15 @@ def assess(job, config, checked_at, review=None):
         reasons.append("Employer identity and candidate eligibility require review")
         questions.extend(["Which legal entity employs this role, and is the candidate's work location eligible?",
                           "Can the candidate document the role's essential requirements and practical constraints?"])
+    if decision == "HOLD":
+        if config.get("work_types") and not job.get("work_type"):
+            questions.append("Does the work arrangement match your profile?")
+        if config.get("employment_types") and not job.get("employment_type"):
+            questions.append("Does the employment type match your profile?")
+        if config.get("expected_ctc") is not None:
+            questions.append(f"Does compensation meet your annual CTC target of {config['expected_ctc']:,.2f} {config['currency']}?")
+        if config.get("visa_option") in {"sponsorship_required", "sponsorship_preferred"}:
+            questions.append("Does the employer offer the visa sponsorship specified in your profile?")
     employer = {
         "identity": "Uncorroborated",
         "classification": "Unknown",
@@ -349,6 +367,9 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
             if not any(contains(job["title"], term) for term in config["roles"]):
                 continue
             if job["employer"].casefold() in exclusions or not location_matches(job, config):
+                continue
+            if any(config.get(preference) and job.get(field) and job[field] not in config[preference]
+                   for field, preference in (("work_type", "work_types"), ("employment_type", "employment_types"))):
                 continue
             source["matches"] += 1
             keys = requisition_keys(job)

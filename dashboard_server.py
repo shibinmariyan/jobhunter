@@ -15,11 +15,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
+import candidate_preferences
 import live_search
 import worker
 from career_import import latest
 from job_hunter import DEFAULT_RESUME_DIR, open_archive
-from resume_location import configured_location, resume_location
+from resume_location import resume_location
 from resume_registry import import_collection, require_resume
 from sources import canonical, now
 
@@ -91,6 +92,8 @@ class Dashboard:
             registry = latest(db, cipher, "resume-registry")
             profile = latest(db, cipher, "search-profile")
             schedule = latest(db, cipher, "dashboard-schedule") or DEFAULT_SCHEDULE
+            preferences = latest(db, cipher, "candidate-preferences") or candidate_preferences.defaults(
+                registry, profile["config"] if profile else None)
             statuses = {event["url"]: event["status"] for event in live_search.all_records(db, cipher, "job-status")}
             report = latest(db, cipher, "live-search")
             if report:
@@ -101,6 +104,7 @@ class Dashboard:
                     "folder_files": sorted(p.name for p in self.resume_dir.glob("*")
                                            if p.is_file() and p.suffix.lower() in {".pdf", ".docx"}),
                     "location": resume_location(registry), "profile": profile["config"] if profile else None,
+                    "preferences": {key: value for key, value in preferences.items() if key != "id"},
                     "schedule": schedule_config(schedule), "report": report,
                     "runs": worker.status(db, cipher)[:30], "running": self.running,
                     "message": self.message}
@@ -128,22 +132,48 @@ class Dashboard:
                 result = import_collection(db, key, staging, {"claims": [], "variants": {}, "review_questions": []}, submit=True)
             for name in names:
                 os.replace(staging / name, self.resume_dir / name)
-        return f'Imported {result["files"]} résumé file(s). Review your search location in Configuration.'
+        return f'Imported {result["files"]} résumé file(s). Review your current location and preferences in Profile.'
+
+    def save_profile(self, data):
+        with self.archive() as (_, db, cipher, _key):
+            registry = require_resume(db, cipher)
+            preferences = candidate_preferences.validate(registry, data)
+            saved = latest(db, cipher, "search-profile")
+            config = candidate_preferences.apply(saved["config"], preferences) if saved else None
+            if config and "adzuna" in config["feeds"] and not (
+                    config["region"].get("country_code") and config["region"].get("state")):
+                raise ValueError("Adzuna requires a country code and state. Update your current location or remove Adzuna in Configuration.")
+            with db:
+                live_search.save_record(db, cipher, "candidate-preferences", {"id": str(uuid.uuid4()), **preferences})
+                if config:
+                    live_search.save_record(db, cipher, "search-profile", {"id": str(uuid.uuid4()), "config": config})
+        return "Profile saved. Your preferences apply to the next search."
 
     def configure(self, data):
         with self.archive() as (_, db, cipher, _key):
             registry = require_resume(db, cipher)
-            manual = {key: value.strip() for key, value in data["region"].items() if value.strip()}
-            region, source = configured_location(registry, manual, data["all_locations"])
-            if source in {"missing", "conflicting"} and not data["locations"]:
-                raise ValueError("Enter your current location or choose all locations.")
-            config = live_search.profile(data["roles"], data["locations"], data["skills"],
-                                         data["boards"], data["exclusions"], region=region,
-                                         feeds=data["feeds"], include_remote=data["include_remote"])
-            if "adzuna" in config["feeds"] and not (region.get("country_code") and region.get("state")):
-                raise ValueError("Adzuna requires a country code and state.")
+            saved = latest(db, cipher, "search-profile")
+            preferences = latest(db, cipher, "candidate-preferences")
+            if preferences is None and "region" in data:
+                # Compatibility with the previous dashboard API.
+                preferences = candidate_preferences.defaults(registry, saved["config"] if saved else None)
+                preferences.update(region=data["region"], locations=data["locations"],
+                                   all_locations=data["all_locations"],
+                                   work_types=list(candidate_preferences.WORK_TYPES) if data["include_remote"] else ["hybrid", "onsite"])
+                preferences = candidate_preferences.validate(registry, preferences)
+            elif preferences is None:
+                preferences = candidate_preferences.validate(
+                    registry, candidate_preferences.defaults(registry, saved["config"] if saved else None))
+            config = live_search.profile(data["roles"], preferences["locations"], data["skills"],
+                                         data["boards"], data["exclusions"], region=preferences["region"],
+                                         feeds=data["feeds"], include_remote="remote" in preferences["work_types"])
+            config = candidate_preferences.apply(config, preferences)
+            if "adzuna" in config["feeds"] and not (config["region"].get("country_code") and config["region"].get("state")):
+                raise ValueError("Adzuna requires a country code and state in Profile.")
             schedule = schedule_config(data["schedule"])
             with db:
+                if latest(db, cipher, "candidate-preferences") is None:
+                    live_search.save_record(db, cipher, "candidate-preferences", {"id": str(uuid.uuid4()), **preferences})
                 live_search.save_record(db, cipher, "search-profile", {"id": str(uuid.uuid4()), "config": config})
                 live_search.save_record(db, cipher, "dashboard-schedule", {"id": str(uuid.uuid4()), **schedule})
         return "Search and schedule settings saved."
@@ -209,6 +239,8 @@ class Dashboard:
                 return "Job review saved. The next search will reverify the opening."
             if path == "/api/resumes":
                 return self.import_resumes(data.get("files", []))
+            if path == "/api/profile":
+                return self.save_profile(data)
             if path == "/api/config":
                 return self.configure(data)
             raise ValueError("Unknown action.")

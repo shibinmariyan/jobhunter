@@ -33,11 +33,27 @@ class DashboardTests(unittest.TestCase):
                 "data": base64.b64encode(stream.getvalue()).decode()}]})
             self.assertTrue((root / "resume/candidate.docx").is_file())
             self.assertEqual(app.state()["location"]["region"]["state"], "Maharashtra")
-            app.action("/api/config", {"roles": ["Engineer"], "locations": [], "skills": [],
-                "boards": ["greenhouse:example:Example"], "exclusions": [], "region": {},
-                "all_locations": False, "feeds": [], "include_remote": False,
+            preferences = app.state()["preferences"]
+            self.assertEqual(preferences["region"]["state"], "Maharashtra")
+            preferences.update(locations=["Bengaluru", "Dubai"], include_current_region=False,
+                               work_types=["remote", "hybrid"], employment_types=["full_time"],
+                               currency="INR", current_ctc="1200000", expected_ctc="1800000",
+                               visa_option="sponsorship_required", visa_notes="Private permit details")
+            app.action("/api/profile", preferences)
+            app.action("/api/config", {"roles": ["Engineer"], "skills": [],
+                "boards": ["greenhouse:example:Example"], "exclusions": [], "feeds": [],
                 "schedule": {"enabled": True, "frequency": "hourly", "minute": 15,
                              "timezone": "UTC", "target": 3}})
+            state = app.state()
+            self.assertEqual(state["preferences"]["current_ctc"], 1200000)
+            self.assertEqual(state["preferences"]["visa_notes"], "Private permit details")
+            self.assertEqual(state["profile"]["locations"], ["Bengaluru", "Dubai"])
+            self.assertEqual(state["profile"]["expected_ctc"], 1800000)
+            self.assertNotIn("current_ctc", state["profile"])
+            self.assertNotIn("visa_notes", state["profile"])
+            preferences["locations"] = ["Dubai"]
+            app.action("/api/profile", preferences)
+            self.assertEqual(app.state()["profile"]["locations"], ["Dubai"])
             schedule = app.state()["schedule"]
             self.assertEqual(schedule["cron"], "15 * * * *")
             first = dashboard_server.due_slot(schedule, datetime(2027, 1, 1, 9, 15, tzinfo=timezone.utc))
