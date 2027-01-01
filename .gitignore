@@ -30,3 +30,14 @@ audit.json
 
 !dashboard.html
 !CLI_REFERENCE.md
+
+# Local coding-agent tooling and its records (SMSAI, Claude Code, Codex, OpenCode)
+/.smsai/
+/.agents/
+/.claude/
+/.codex/
+/.opencode/
+/opencode.json
+/CLAUDE.md
+/CLAUDE.local.md
+/AGENTS.md
