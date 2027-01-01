@@ -56,6 +56,9 @@ def main():
     cli = argparse.ArgumentParser(prog="job-hunter")
     cli.add_argument("--data-dir", type=Path, help="Use a separate local archive and key")
     commands = cli.add_subparsers(dest="command", required=True)
+    web = commands.add_parser("dashboard", help="Open the local Job Hunter dashboard")
+    web.add_argument("--port", type=int, default=8765)
+    web.add_argument("--no-browser", action="store_true")
     commands.add_parser("init", help="Initialize a private local archive")
     onboard = commands.add_parser("onboard", help="Submit your résumé and initialize your private candidate archive")
     onboard.add_argument("resume", type=Path, nargs="?", default=DEFAULT_RESUME_DIR,
@@ -145,6 +148,10 @@ def main():
     commands.add_parser("history", help="Inspect private job history")
     commands.add_parser("candidate", help="Inspect the private candidate registry")
     args = cli.parse_args()
+    if args.command == "dashboard":
+        from dashboard_server import serve
+        serve(args.data_dir, args.port, open_browser=not args.no_browser)
+        return
     if args.command == "demo":
         root = args.out.resolve()
         root.mkdir(mode=0o700, parents=True, exist_ok=True)

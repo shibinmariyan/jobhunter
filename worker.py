@@ -130,8 +130,9 @@ def _guard(db, run_id, owner):
         raise LeaseLost("Prepare worker lease expired")
 
 
-def _start(db, cipher, timezone_name, scheduled_date, run_id, supplementary, dry_run):
-    if run_id and (supplementary or dry_run or scheduled_date):
+def _start(db, cipher, timezone_name, scheduled_date, run_id, supplementary, dry_run,
+           schedule_slot=None, target=10):
+    if run_id and (supplementary or dry_run or scheduled_date or schedule_slot):
         raise ValueError("Resume accepts only a run ID")
     mode = "dry-run" if dry_run else "prepare"
     new_id = str(uuid.uuid4())
@@ -140,7 +141,7 @@ def _start(db, cipher, timezone_name, scheduled_date, run_id, supplementary, dry
         schedule_key = None
     else:
         scheduled_date = _schedule(timezone_name, scheduled_date)
-        schedule_key = f"{mode}:{new_id if supplementary else scheduled_date}"
+        schedule_key = f"{mode}:{schedule_slot or (new_id if supplementary else scheduled_date)}"
     owner = str(uuid.uuid4())
 
     with db:
@@ -171,7 +172,10 @@ def _start(db, cipher, timezone_name, scheduled_date, run_id, supplementary, dry
             run_id = existing[0]
         else:
             run_id = new_id
-            snapshot = cipher.encrypt(json.dumps(_config(db, cipher)).encode())
+            config = _config(db, cipher)
+            if target != 10:
+                config["_session_target"] = target
+            snapshot = cipher.encrypt(json.dumps(config).encode())
             stamp = now()
             db.execute("""INSERT INTO worker_run(id,schedule_key,scheduled_date,timezone,mode,state,
                            phase,created,updated,config) VALUES(?,?,?,?,?,?,?,?,?,?)""",
@@ -263,7 +267,7 @@ def _packet_jobs(report):
         return job.get("queue_group") or {"New match": "New Pursue", "Previously seen": "Reserve"}.get(
             job.get("group"))
 
-    target = min(10, report.get("target_new_pursue", 10))
+    target = report.get("target_new_pursue", 10)
     qualified = [job for job in report["jobs"] if job.get("group") != "History" and eligible(job)]
     new = [job for job in qualified if queue_group(job) == "New Pursue"]
     reserves = [job for job in qualified if queue_group(job) == "Reserve"]
@@ -338,17 +342,20 @@ def _existing_report(db, cipher, run_id):
 
 
 def run_prepare(db, cipher, root, *, timezone_name="UTC", scheduled_date=None,
-                run_id=None, supplementary=False, dry_run=False):
+                run_id=None, supplementary=False, dry_run=False, schedule_slot=None, target=10):
     """Execute or resume a prepare slot. No network requests are made in dry-run."""
+    if not isinstance(target, int) or not 1 <= target <= 50:
+        raise ValueError("Choose a target from 1 to 50 jobs")
     initialize(db)
     record, owner = _start(db, cipher, timezone_name, scheduled_date, run_id,
-                           supplementary, dry_run)
+                           supplementary, dry_run, schedule_slot, target)
     run_id = record["run_id"]
     if owner:
         try:
             with _Heartbeat(db, run_id, owner):
                 config = json.loads(cipher.decrypt(db.execute(
                     "SELECT config FROM worker_run WHERE id=?", (run_id,)).fetchone()[0]))
+                target = config.pop("_session_target", 10)
                 if record["mode"] == "dry-run":
                     _checkpoint(db, run_id, owner, "done",
                                 {"configured_sources": len(config.get("boards", [])) + len(config.get("feeds", [])),
@@ -359,7 +366,8 @@ def run_prepare(db, cipher, root, *, timezone_name="UTC", scheduled_date=None,
                     if report is None:
                         report = live_search.search(
                             db, cipher, config, run_id=run_id,
-                            commit_guard=lambda connection: _guard(connection, run_id, owner))
+                            commit_guard=lambda connection: _guard(connection, run_id, owner),
+                            **({"target_new_pursue": target} if target != 10 else {}))
                     counters = _summary(report)
                     _checkpoint(db, run_id, owner, "packets", counters)
                     packets = _prepare_packets(db, cipher, root, report, owner, counters)

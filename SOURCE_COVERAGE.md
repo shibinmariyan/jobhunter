@@ -1,8 +1,8 @@
 # Job Hunter source coverage
 
-Reviewed 1 January 2027 against the local v0.3.3 development implementation and available provider documentation.
+Reviewed 1 January 2027 against the local v0.4.0 development implementation and available provider documentation.
 
-Job Hunter supports Greenhouse, Lever (including Lever EU), Ashby, SmartRecruiters and Workable employer boards, Remote OK, We Work Remotely, Himalayas and credential-based regional discovery through Adzuna. Candidates must submit a résumé locally before configuring and running discovery. Country, state and city are extracted from its contact header and can be corrected manually. The `search` command runs on demand, with a shared 80-lookup limit including retries, pagination and posting details. The local worker also supports resumable discovery and preparation. There is no installed scheduler, authenticated job-portal connector, general career-page crawler or company-research connector in this release.
+Job Hunter supports Greenhouse, Lever (including Lever EU), Ashby, SmartRecruiters and Workable employer boards, Remote OK, We Work Remotely, Himalayas and credential-based regional discovery through Adzuna. Candidates must submit a résumé locally before configuring and running discovery. Country, state and city are extracted from its contact header and can be corrected manually. The `search` command runs on demand, with a shared 80-lookup limit including retries, pagination and posting details. The local worker also supports resumable discovery and preparation. The dashboard includes an in-process recurring scheduler with hourly, daily and weekly cron schedules. Authenticated job-portal connectors, general career-page crawling and company-research connectors remain integration candidates.
 
 ## Status definitions
 

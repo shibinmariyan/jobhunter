@@ -27,3 +27,6 @@ key
 review.json
 audit.json
 *.backup
+
+!dashboard.html
+!CLI_REFERENCE.md

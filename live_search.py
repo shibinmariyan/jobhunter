@@ -293,7 +293,9 @@ def requisition_keys(job):
     return []
 
 
-def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups=MAX_LOOKUPS, commit_guard=None):
+def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups=MAX_LOOKUPS, commit_guard=None, target_new_pursue=TARGET_NEW_PURSUE):
+    if not isinstance(target_new_pursue, int) or not 1 <= target_new_pursue <= 50:
+        raise ValueError("Choose a target from 1 to 50 jobs")
     started = time.monotonic()
     coverage, matches, by_url, by_id, by_requisition = [], [], {}, {}, {}
     budget = LookupBudget(max_lookups)
@@ -434,8 +436,8 @@ def search(db, cipher, config, provider_fetch=fetch, *, run_id=None, max_lookups
                   "counts": dict(Counter(j["group"] for j in matches)),
                   "assessment_counts": dict(Counter(j["assessment"]["decision"] for j in matches)),
                   "budget": {"limit": budget.limit, "used": budget.used, "exhausted": budget.exhausted},
-                  "target_new_pursue": TARGET_NEW_PURSUE, "new_pursue": new_pursue, "reserve_pursue": reserve_pursue,
-                  "gap": max(0, TARGET_NEW_PURSUE - new_pursue)}
+                  "target_new_pursue": target_new_pursue, "new_pursue": new_pursue, "reserve_pursue": reserve_pursue,
+                  "gap": max(0, target_new_pursue - new_pursue)}
         save_record(db, cipher, "live-search", report)
     return report
 
