@@ -253,6 +253,9 @@ def serve(data_dir=None, port=8765, *, open_browser=True):
                 self.reply(403, {"error": "Invalid host."})
             elif self.path == "/":
                 self.reply(200, Path(__file__).with_name("dashboard.html").read_bytes(), "text/html; charset=utf-8")
+            elif self.path in {"/assets/fonts/Poppins-Regular.ttf", "/assets/fonts/Poppins-SemiBold.ttf"}:
+                font = Path(__file__).with_name("assets") / "fonts" / self.path.rsplit("/", 1)[-1]
+                self.reply(200, font.read_bytes(), "font/ttf")
             elif self.path == "/api/state":
                 try:
                     self.reply(200, {**app.state(), "token": token})

@@ -1,45 +1,123 @@
 # Job Hunter
 
-Job Hunter is a candidate-independent, local-first job discovery tool. Set your own target roles, locations, skills and employer boards, find matching vacancies, open original job listings and apply independently.
+Find job openings that match your résumé, preferred locations and career goals. Job Hunter is a self-hosted job discovery dashboard for anyone looking for work, from a first job to a career change or an international move.
 
-## Quick start
+Search multiple public job sources in one place, schedule recurring searches and review new opportunities as they appear. When you find a suitable opening, follow its original link and apply directly on the employer or job portal website.
 
-Install Python 3.10 or newer, then download or clone this project. Start Job Hunter using the launcher for your operating system.
+![Job Hunter dashboard preview](assets/dashboard-preview.png)
 
-- Windows: double-click `start.bat`.
-- Linux / macOS: run `./start.sh` (or open the executable script using your file manager if supported).
+## Get started
 
-The launcher creates a local Python environment, installs the dependencies and opens the dashboard in your browser at `http://127.0.0.1:8765`. You can also launch with `python job_hunter.py dashboard` from an environment that already has the dependencies installed.
+### 1. Download Job Hunter
 
-### Set up your job search
+- Download the project from [GitHub](https://github.com/shibinmariyan/jobhunter) using **Code → Download ZIP**.
+- Extract the ZIP to a folder on your computer.
 
-1. Open **Profile** and upload one or more PDF or DOCX files. You can also put the files in `resume/` and click **Import from resume/ folder**. Personal files in `resume/` and `docs/` are ignored by Git.
-2. In **Profile**, review your résumé-derived country, state and city, choose expected locations, work arrangements and employment types, and optionally enter current and expected annual CTC, currency and visa preferences. Save your profile.
-3. Open **Configuration** to enter target job titles and skills, and select job sources.
-4. Set the scheduling frequency (hourly, daily or weekly), local time zone, time and target number of new matches per session (1–50). Enable the scheduler and save the configuration.
-5. Open **Overview** to run a search, see matching openings and source coverage, and open listings to apply directly. **Search history** shows past session outcomes.
+You will need [Python 3.10 or newer](https://www.python.org/downloads/), an internet connection and a résumé in PDF or DOCX format. On Windows, install Python with the Python launcher enabled. On Linux, your distribution may also require its Python virtual environment package.
 
-The scheduler uses the displayed cron expression and a durable per-minute run slot. Keep the Job Hunter server running at scheduled times. It continues searching when the browser is closed, provided the server process and computer remain running. The session target sets the desired number of new matches and the default number of openings shown. All discovered matches remain available via **Show all**.
+For PDF résumés, install Poppler and make sure its `pdftotext` utility is available on your system PATH. You can use DOCX without this extra dependency. Prefer a DOCX résumé if your PDF is a scanned image.
 
-PDF résumé extraction requires Poppler's `pdftotext`. Adzuna requires its own API credentials. The dashboard runs on your computer and stores the résumé and extracted registry in an encrypted local archive.
+On Ubuntu or Debian, you can install the virtual environment and PDF extraction tools with `sudo apt install python3-venv poppler-utils`. On macOS, if you use Homebrew, install Poppler with `brew install poppler`. On Windows, use a DOCX résumé to get started without installing a separate PDF tool.
 
-## What you can do in the dashboard
+### 2. Open the dashboard
 
-- **Overview** — see matching jobs, opening verification, source coverage, matched skills and listing details. Open the original listing to apply on the employer or job portal website.
-- **Profile** — upload or refresh local résumés, review detected location, and manage target locations, work preferences, annual CTC and visa requirements.
-- **Configuration** — select employer boards and feeds, target roles and skills, and manage the recurring search schedule.
-- **Search history** — review the outcomes of manual and scheduled sessions.
+| Operating system | How to launch |
+| --- | --- |
+| Windows | Double-click `start.bat` in the extracted folder. |
+| macOS or Linux | Open a terminal in the extracted folder and run `sh ./start.sh`. |
 
-Work arrangement and employment type filters use information available in each listing. Unknown details remain eligible for review. Expected CTC and visa preferences inform the review questions. Current CTC and private visa notes stay in the local profile. Adzuna queries use the current country and state.
+The launcher prepares a Python environment and installs the required dependencies. The first launch may take a few minutes.
 
-Job Hunter supports public Greenhouse, Lever, Ashby, SmartRecruiters and Workable employer boards, plus selected remote feeds and credential-based regional search. Job Hunter stores your résumé and job history in an encrypted local archive. Candidates review each employer and complete their applications directly on the listing website.
+Your browser should open the dashboard automatically. If it does not open, visit [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the launcher window running while using Job Hunter.
 
-For optional advanced commands, archive backups, recovery, diagnostics and development, see the [CLI reference](CLI_REFERENCE.md).
+### 3. Set up your candidate profile
 
-## Source coverage
+Open **Profile** and use **Add résumé files** to select your PDF or DOCX résumés (up to 12 MB each and 45 MB in one upload). Click **Upload and import**.
 
-See [the source coverage register](SOURCE_COVERAGE.md) for implemented providers, documented integration candidates and access review priorities.
+You can also copy your résumés into the project's `resume/` folder and click **Import from resume/ folder**. To update them later, use the same options.
 
-## Release scope
+Job Hunter reads your résumé to identify your current city, state or province, and country. Review and correct those details if needed, then personalize the following fields.
 
-This release includes résumé-based location discovery, candidate preferences, public job source integrations, recurring searches, match deduplication, search history and local archive backup. Candidates manage their own applications directly with employers or job portals.
+| Preference | How to use it |
+| --- | --- |
+| Expected locations | Enter the cities, states or countries where you would like to work, one per line. You can include your current region or consider all locations. |
+| Work arrangement | Choose remote, hybrid or on-site work. |
+| Employment type | Choose the employment types that suit you, such as full-time or contract. |
+| Compensation | Optionally enter your current and expected annual cost to company (CTC) and currency. |
+| Visa preferences | Indicate your visa or relocation needs. |
+
+Click **Save profile** to save your preferences.
+
+### 4. Configure the search
+
+Open **Configuration**. Enter the job titles you are targeting, one per line, and add relevant skills or excluded employers as needed.
+
+Under **Job sources**, choose at least one source to search.
+
+- Add employer boards by selecting the provider and entering the employer name and board slug.
+- Select public remote job feeds such as Remote OK, We Work Remotely or Himalayas.
+- Enable Adzuna for regional discovery if you have your own Adzuna API credentials. See the [CLI reference](CLI_REFERENCE.md) for credential setup.
+
+An employer board slug identifies a company's job board. For example, for a Greenhouse board URL such as `https://boards.greenhouse.io/stripe`, select **Greenhouse**, enter `Stripe` as the employer and `stripe` as the board slug. Click **Add employer board** and repeat for any other employers you want to follow.
+
+Click **Save configuration**.
+
+### 5. Run your first search
+
+Go to **Overview** and click **Run search**. The dashboard shows matching openings, source coverage, matched skills and listing verification details.
+
+Review the jobs that interest you, open the original listing and submit your application yourself. Check the listed work location, salary, eligibility and visa details before applying.
+
+## Schedule automatic searches
+
+You can set up recurring discovery sessions from **Configuration → Scheduled searches**.
+
+1. Turn on **Enable scheduler**.
+2. Choose an hourly, daily or weekly frequency.
+3. Set your time zone and preferred time. For example, you could choose a daily search at 9:00 AM in `Asia/Kolkata`.
+4. Set **Job openings per session** to a number between 1 and 50.
+5. Click **Save configuration**.
+
+The number of openings is your target for new matches, subject to the vacancies available from your selected sources. Use **Show all** on the Overview page to see matches beyond your session target.
+
+Scheduled searches require the Job Hunter server to remain running, with your computer awake and online. You can close the browser and reopen it whenever you want to review the results. **Search history** shows completed manual and scheduled sessions.
+
+## Where Job Hunter searches
+
+| Source | Coverage |
+| --- | --- |
+| Greenhouse, Lever (including EU boards), Ashby, SmartRecruiters and Workable | Configured employer career boards |
+| Remote OK, We Work Remotely and Himalayas | Public remote job feeds |
+| Adzuna | Regional job searches with your own API credentials |
+
+Your search is based on the sources you configure. Available locations, listings and verification details vary by provider. If information such as work arrangements or employment type is unavailable, the listing may remain eligible for review. Salary and visa preferences help guide your review of individual vacancies.
+
+Additional integrations, including LinkedIn, Naukri, Indeed, Workday, Technopark, Infopark, international job boards and company research sources, are tracked in the [source coverage register](SOURCE_COVERAGE.md). They are pending implementation or access review.
+
+## Your data and privacy
+
+Job Hunter runs on your computer. The dashboard is accessible through a local browser connection.
+
+- Imported résumé data, candidate preferences and job history are stored in an encrypted local archive.
+- Uploaded résumé originals are also kept as regular files in the project's `resume/` folder. Protect access to this folder.
+- Job searches contact the external providers you select. Adzuna searches use your chosen role and the country and state from your current location.
+- Personal files in `resume/` and `docs/` are excluded from Git by default.
+- Keep your archive and its encryption key private. See the [CLI reference](CLI_REFERENCE.md) for backup and recovery instructions.
+
+## Troubleshooting
+
+| Issue | What to check |
+| --- | --- |
+| The launcher closes or cannot find Python | Confirm Python 3.10 or newer is installed. On Windows, check with `py --version`. On macOS or Linux, use `python3 --version`. |
+| The dashboard does not open | Keep the launcher running and visit [http://127.0.0.1:8765](http://127.0.0.1:8765). |
+| My PDF résumé will not import | Check that the file contains selectable text and Poppler's `pdftotext` is installed and on PATH, or use a DOCX résumé. |
+| There are few or no matches | Review your target job titles, location preferences and selected sources. Check source coverage for failed or incomplete searches. |
+| My scheduled search did not run | Check that the scheduler is enabled, the time zone is correct and Job Hunter was running at the scheduled time. |
+
+## Further information
+
+- [Source coverage](SOURCE_COVERAGE.md) for supported providers and planned integrations.
+- [CLI reference](CLI_REFERENCE.md) for advanced commands, archive backups and diagnostics.
+- [Development plan](PLAN.md) for the project's roadmap.
+
+If you encounter a problem or have a feature request, open an [issue on GitHub](https://github.com/shibinmariyan/jobhunter/issues). Include your operating system, the relevant steps and an anonymized error message. Keep personal résumé details and credentials out of public issue reports.
